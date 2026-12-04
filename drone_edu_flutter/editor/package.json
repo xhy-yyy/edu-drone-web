@@ -1,0 +1,15 @@
+{
+  "name": "drone-edu-editor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=iife --minify --legal-comments=linked --outfile=../web/editor/editor.js",
+    "test": "node --test test/protocol.test.js test/native-bridge.test.js"
+  },
+  "dependencies": {
+    "blockly": "12.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.8"
+  }
+}

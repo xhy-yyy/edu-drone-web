@@ -1,0 +1,582 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+
+import 'drone_3d_arena.dart';
+
+class WorkspaceController extends ChangeNotifier {
+  void Function(String, String?)? sender;
+  Future<void> Function()? openBluetoothSettings;
+  void Function(String code)? onCodePreview;
+  void Function(String message, String type)? onAlert;
+  void Function(List<PreflightIssue> issues, double voltage)? onPreflightResult;
+  void Function(DronePhoto photo)? onPhotoReceived;
+
+  bool ready = false;
+  bool compatible = false;
+  bool busy = false;
+  bool executing = false;
+  bool simulating = false;
+  bool paused = false;
+  String simCommand = '';
+  double simTimeScale = 1.0;
+  bool canUndo = false;
+  bool canRedo = false;
+  int blockCount = 0;
+  bool filterLogs = true;
+  bool bluetoothPermissionDenied = false;
+  String language = 'zh-CN';
+  String? connected;
+  String? lastDeviceName;
+  String? activeProjectId;
+  String activeProjectName = '';
+  String? failure;
+  Map<String, num> readings = {};
+  List<WorkspaceSensor> sensors = [];
+  List<WorkspaceDevice> devices = [];
+  List<WorkspaceProject> projects = [];
+  List<String> activeKeys = [];
+  List<WorkspaceVariable> variables = [];
+  DronePhoto? lastPhoto;
+  ArenaScenePreset arenaPreset = ArenaScenePreset.openGrid;
+  FlightSummary? lastFlightSummary;
+
+  final List<FlightPoint3D> flightTrail = [];
+  final List<WorkspaceLog> _logs = [];
+  final ValueNotifier<int> telemetryTick = ValueNotifier<int>(0);
+  final ValueNotifier<bool> modalOverlayOpen = ValueNotifier<bool>(false);
+  int _modalOverlayDepth = 0;
+
+  // Live flight statistics tracker
+  DateTime? _flightStart;
+  double _flightDistanceM = 0;
+  double _flightMaxAltM = 0;
+  double? _lastTrackX;
+  double? _lastTrackY;
+  double? _lastTrackZ;
+  final Set<int> _passedRings = {};
+  int _collisions = 0;
+  bool _inCollision = false;
+
+  static final _rawLog = RegExp(r'(?:[0-9a-fA-F]{2}\s*){4,}|原始数据|raw.*data');
+
+  void pushModalOverlay() {
+    _modalOverlayDepth++;
+    if (!modalOverlayOpen.value) {
+      modalOverlayOpen.value = true;
+      if (ready) invoke('dismissPopups');
+    }
+  }
+
+  void popModalOverlay() {
+    if (_modalOverlayDepth > 0) _modalOverlayDepth--;
+    if (_modalOverlayDepth == 0 && modalOverlayOpen.value) {
+      modalOverlayOpen.value = false;
+    }
+  }
+
+  bool get zh => language == 'zh-CN';
+  String text(String chinese, String english) => zh ? chinese : english;
+  Iterable<WorkspaceLog> get logs =>
+      filterLogs ? _logs.where((log) => !_rawLog.hasMatch(log.message)) : _logs;
+  WorkspaceLog? get latestLog => logs.isEmpty ? null : logs.last;
+
+  void invoke(String action, [String? value]) {
+    if (action == 'clear' && connected == null) {
+      flightTrail.clear();
+      lastFlightSummary = null;
+    }
+    sender?.call(action, value);
+  }
+
+  void setLanguage(String value) {
+    language = value;
+    invoke('language', value);
+    notifyListeners();
+  }
+
+  void setArenaPreset(ArenaScenePreset preset) {
+    if (arenaPreset == preset) return;
+    arenaPreset = preset;
+    _passedRings.clear();
+    _collisions = 0;
+    _inCollision = false;
+    telemetryTick.value++;
+    notifyListeners();
+  }
+
+  void togglePause() {
+    if (!executing && !simulating) return;
+    invoke(paused ? 'resume' : 'pause');
+  }
+
+  void stepDebug() {
+    if (!executing && !simulating) return;
+    invoke('step');
+  }
+
+  void reconnectLastDevice() {
+    invoke('reconnectLast');
+  }
+
+  void forgetLastDevice() {
+    invoke('forgetLastDevice');
+  }
+
+  void clearLogs() {
+    _logs.clear();
+    notifyListeners();
+  }
+
+  void clearTrail() {
+    flightTrail.clear();
+    lastFlightSummary = null;
+    _passedRings.clear();
+    _collisions = 0;
+    _inCollision = false;
+    telemetryTick.value++;
+    notifyListeners();
+  }
+
+  void resetSimulation() {
+    flightTrail.clear();
+    lastFlightSummary = null;
+    _passedRings.clear();
+    _collisions = 0;
+    _inCollision = false;
+    invoke('resetSim');
+    telemetryTick.value++;
+    notifyListeners();
+  }
+
+  void setSimTimeScale(double scale) {
+    simTimeScale = scale;
+    invoke('simTimeScale', scale.toString());
+    notifyListeners();
+  }
+
+  void toggleLogFilter() {
+    filterLogs = !filterLogs;
+    notifyListeners();
+  }
+
+  void setBluetoothPermissionDenied(bool denied) {
+    if (bluetoothPermissionDenied == denied) return;
+    bluetoothPermissionDenied = denied;
+    notifyListeners();
+  }
+
+  void markFailure(String message) {
+    failure = message;
+    notifyListeners();
+  }
+
+  void clearFailure() {
+    if (failure == null) return;
+    failure = null;
+    notifyListeners();
+  }
+
+  void _resetFlightStats() {
+    _flightStart = DateTime.now();
+    _flightDistanceM = 0;
+    _flightMaxAltM = 0;
+    _lastTrackX = null;
+    _lastTrackY = null;
+    _lastTrackZ = null;
+    _passedRings.clear();
+    _collisions = 0;
+    _inCollision = false;
+    lastFlightSummary = null;
+  }
+
+  void _updateMissionSensors(double x, double y, double z) {
+    if (arenaPreset == ArenaScenePreset.obstacleCourse) {
+      // Ring 0 at (0, 1.0, 1.0) radius 0.45m; Ring 1 at (1.0, 1.0, 1.0) radius 0.45m
+      const rings = [
+        (0.0, 1.0, 1.0),
+        (1.0, 1.0, 1.0),
+      ];
+      for (var i = 0; i < rings.length; i++) {
+        if (_passedRings.contains(i)) continue;
+        final (rx, ry, rz) = rings[i];
+        final d = math.sqrt(
+          math.pow(x - rx, 2) + math.pow(y - ry, 2) + math.pow(z - rz, 2),
+        );
+        if (d <= 0.46) {
+          _passedRings.add(i);
+          _logs.add(
+            WorkspaceLog(
+              text('成功穿越 ${i + 1} 号障碍环', 'Passed ring #${i + 1}'),
+              'success',
+            ),
+          );
+        }
+      }
+      // Central obstacle pillar at (0.5, 0.5), radius 0.22m, height 2.2m
+      final pillarDist = math.sqrt(math.pow(x - 0.5, 2) + math.pow(y - 0.5, 2));
+      final hit = z > 0.08 && z < 2.25 && pillarDist < 0.26;
+      if (hit && !_inCollision) {
+        _inCollision = true;
+        _collisions++;
+        final msg = text('注意：模拟机身碰触障碍柱 (0.5, 0.5)', 'Collision with obstacle pillar (0.5, 0.5)');
+        _logs.add(WorkspaceLog(msg, 'warning'));
+        onAlert?.call(msg, 'warning');
+      } else if (!hit) {
+        _inCollision = false;
+      }
+    }
+  }
+
+  void _finalizeFlightStats(double x, double y) {
+    if (_flightStart == null) return;
+    final dur =
+        DateTime.now().difference(_flightStart!).inMilliseconds / 1000.0;
+    if (_flightDistanceM < 0.04 && _flightMaxAltM < 0.04) {
+      _flightStart = null;
+      return;
+    }
+    final homeErr = math.sqrt(x * x + y * y);
+    double? targetErr;
+    if (arenaPreset == ArenaScenePreset.targetPad) {
+      // Nearest pad between Home (0,0) and Target (1.5, 1.5)
+      final dTarget = math.sqrt(math.pow(x - 1.5, 2) + math.pow(y - 1.5, 2));
+      targetErr = math.min(homeErr, dTarget);
+    } else if (arenaPreset == ArenaScenePreset.qrMatrix) {
+      const pads = [(0.0, 0.0), (0.0, 1.5), (1.5, 1.5), (1.5, 0.0)];
+      targetErr = pads
+          .map((p) => math.sqrt(math.pow(x - p.$1, 2) + math.pow(y - p.$2, 2)))
+          .reduce(math.min);
+    }
+    lastFlightSummary = FlightSummary(
+      durationSec: dur,
+      totalDistanceM: _flightDistanceM,
+      maxAltitudeM: _flightMaxAltM,
+      homeErrorM: homeErr,
+      preset: arenaPreset,
+      ringsPassed: _passedRings.length,
+      totalRings: arenaPreset == ArenaScenePreset.obstacleCourse ? 2 : 0,
+      collisions: _collisions,
+      targetErrorM: targetErr,
+    );
+    _flightStart = null;
+  }
+
+  void _recordTrailPoint(bool wasActive, bool isActive) {
+    final x = (readings['opticalFlowX'] ?? 0).toDouble();
+    final y = (readings['opticalFlowY'] ?? 0).toDouble();
+    final z =
+        (readings['laserHeight'] ?? readings['pressureAltitude'] ?? 0)
+            .toDouble();
+
+    if (!wasActive && isActive) {
+      flightTrail.clear();
+      _resetFlightStats();
+    }
+    if (wasActive && !isActive) {
+      _finalizeFlightStats(x, y);
+      return;
+    }
+    if (!isActive) return;
+
+    if (z > _flightMaxAltM) _flightMaxAltM = z;
+    if (_lastTrackX != null && _lastTrackY != null && _lastTrackZ != null) {
+      final step = math.sqrt(
+        math.pow(x - _lastTrackX!, 2) +
+            math.pow(y - _lastTrackY!, 2) +
+            math.pow(z - _lastTrackZ!, 2),
+      );
+      if (step > 0.002 && step < 5.0) {
+        _flightDistanceM += step;
+      }
+    }
+    _lastTrackX = x;
+    _lastTrackY = y;
+    _lastTrackZ = z;
+    _updateMissionSensors(x, y, z);
+
+    if (flightTrail.isEmpty) {
+      flightTrail.add(FlightPoint3D(x, y, z));
+      return;
+    }
+    final last = flightTrail.last;
+    final dist = math.sqrt(
+      math.pow(x - last.x, 2) +
+          math.pow(y - last.y, 2) +
+          math.pow(z - last.z, 2),
+    );
+    if (dist >= 0.025) {
+      flightTrail.add(FlightPoint3D(x, y, z));
+      if (flightTrail.length > 640) {
+        final split = 320;
+        final kept = <FlightPoint3D>[flightTrail.first];
+        for (var i = 2; i < split; i += 2) {
+          kept.add(flightTrail[i]);
+        }
+        kept.addAll(flightTrail.sublist(split));
+        flightTrail
+          ..clear()
+          ..addAll(kept);
+      }
+    }
+  }
+
+  void receive(String json) {
+    final event = (jsonDecode(json) as Map).cast<String, dynamic>();
+    switch (event['event']) {
+      case 'telemetry':
+        readings = (event['readings'] as Map).cast<String, num>();
+        simCommand = (event['simCommand'] as String?) ?? simCommand;
+        if (event['variables'] is List) {
+          variables = (event['variables'] as List)
+              .map(WorkspaceVariable.from)
+              .toList();
+        }
+        if (sensors.isNotEmpty) {
+          sensors = [
+            for (final s in sensors)
+              WorkspaceSensor(s.key, s.name, readings[s.key] ?? s.value),
+          ];
+        }
+        _recordTrailPoint(executing || simulating, executing || simulating);
+        telemetryTick.value++;
+        return;
+      case 'state':
+        final wasActive = executing || simulating;
+        ready = true;
+        compatible = event['compatible'] == true;
+        busy = event['busy'] == true;
+        executing = event['executing'] == true;
+        simulating = event['simulating'] == true;
+        paused = event['paused'] == true;
+        simCommand = (event['simCommand'] as String?) ?? '';
+        simTimeScale =
+            (event['simTimeScale'] as num?)?.toDouble() ?? simTimeScale;
+        canUndo = event['canUndo'] == true;
+        canRedo = event['canRedo'] == true;
+        blockCount = (event['blockCount'] as num?)?.toInt() ?? 0;
+        connected = event['connected'] as String?;
+        lastDeviceName = event['lastDeviceName'] as String? ?? lastDeviceName;
+        if (event.containsKey('lastDeviceName')) {
+          lastDeviceName = event['lastDeviceName'] as String?;
+        }
+        activeProjectId = event['activeProjectId'] as String? ?? activeProjectId;
+        activeProjectName =
+            (event['activeProjectName'] as String?) ?? activeProjectName;
+        if (event['projects'] is List) {
+          projects = (event['projects'] as List)
+              .map(WorkspaceProject.from)
+              .toList();
+        }
+        if (event['activeKeys'] is List) {
+          activeKeys = (event['activeKeys'] as List)
+              .map((e) => e.toString())
+              .toList();
+        }
+        if (event['variables'] is List) {
+          variables = (event['variables'] as List)
+              .map(WorkspaceVariable.from)
+              .toList();
+        }
+        readings = (event['readings'] as Map).cast<String, num>();
+        sensors = (event['sensors'] as List).map(WorkspaceSensor.from).toList();
+        devices = (event['devices'] as List).map(WorkspaceDevice.from).toList();
+        _recordTrailPoint(wasActive, executing || simulating);
+        telemetryTick.value++;
+      case 'status':
+        final msg = event['message'] as String;
+        final type = event['type'] as String;
+        _logs.add(WorkspaceLog(msg, type));
+        if (_logs.length > 500) _logs.removeRange(0, _logs.length - 300);
+        if (type == 'warning' || type == 'error') {
+          onAlert?.call(msg, type);
+        }
+      case 'codePreview':
+        onCodePreview?.call((event['code'] as String?) ?? '');
+        return;
+      case 'preflightResult':
+        final issues = ((event['issues'] as List?) ?? const [])
+            .map(PreflightIssue.from)
+            .toList();
+        final voltage = (event['voltage'] as num?)?.toDouble() ?? 0.0;
+        onPreflightResult?.call(issues, voltage);
+        return;
+      case 'photo':
+        final dataUrl = (event['dataUrl'] as String?) ?? '';
+        final comma = dataUrl.indexOf(',');
+        if (comma > 0) {
+          try {
+            final bytes = base64Decode(dataUrl.substring(comma + 1));
+            final photo = DronePhoto(
+              bytes: bytes,
+              filename: (event['filename'] as String?) ?? 'drone_photo.jpg',
+              byteLength: (event['bytes'] as num?)?.toInt() ?? bytes.length,
+              receivedAt: DateTime.now(),
+            );
+            lastPhoto = photo;
+            notifyListeners();
+            onPhotoReceived?.call(photo);
+          } catch (_) {}
+        }
+        return;
+      case 'error':
+        markFailure((event['message'] as String?) ?? 'Blockly mount error');
+        return;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    telemetryTick.dispose();
+    modalOverlayOpen.dispose();
+    super.dispose();
+  }
+}
+
+class WorkspaceSensor {
+  WorkspaceSensor(this.key, this.name, this.value);
+
+  factory WorkspaceSensor.from(dynamic record) => WorkspaceSensor(
+    record['key'] as String,
+    record['name'] as String,
+    record['value'] as num,
+  );
+
+  final String key;
+  final String name;
+  final num value;
+
+  String get unit => switch (key) {
+    'voltage' => 'V',
+    'pressureAltitude' || 'laserHeight' || 'obstacleLaser' => 'm',
+    'accelX' || 'accelY' || 'accelZ' => 'm/s²',
+    'gyroX' || 'gyroY' || 'gyroZ' => '°/s',
+    _ => '',
+  };
+}
+
+class WorkspaceDevice {
+  WorkspaceDevice(this.id, this.name, this.connected);
+
+  factory WorkspaceDevice.from(dynamic record) => WorkspaceDevice(
+    record['id'] as String,
+    record['name'] as String,
+    record['connected'] == true,
+  );
+
+  final String id;
+  final String name;
+  final bool connected;
+}
+
+class WorkspaceProject {
+  const WorkspaceProject({
+    required this.id,
+    required this.name,
+    required this.updatedAtMs,
+    required this.blockCount,
+  });
+
+  factory WorkspaceProject.from(dynamic record) => WorkspaceProject(
+    id: (record['id'] ?? '').toString(),
+    name: (record['name'] ?? '').toString(),
+    updatedAtMs: (record['updatedAt'] as num?)?.toInt() ?? 0,
+    blockCount: (record['blockCount'] as num?)?.toInt() ?? 0,
+  );
+
+  final String id;
+  final String name;
+  final int updatedAtMs;
+  final int blockCount;
+}
+
+class WorkspaceVariable {
+  const WorkspaceVariable(this.name, this.value);
+
+  factory WorkspaceVariable.from(dynamic record) => WorkspaceVariable(
+    (record['name'] ?? '').toString(),
+    (record['value'] ?? '').toString(),
+  );
+
+  final String name;
+  final String value;
+}
+
+class PreflightIssue {
+  const PreflightIssue(this.severity, this.message);
+
+  factory PreflightIssue.from(dynamic record) => PreflightIssue(
+    (record['severity'] ?? 'warning').toString(),
+    (record['message'] ?? '').toString(),
+  );
+
+  final String severity; // 'error' | 'warning'
+  final String message;
+}
+
+class DronePhoto {
+  const DronePhoto({
+    required this.bytes,
+    required this.filename,
+    required this.byteLength,
+    required this.receivedAt,
+  });
+
+  final Uint8List bytes;
+  final String filename;
+  final int byteLength;
+  final DateTime receivedAt;
+}
+
+class FlightSummary {
+  const FlightSummary({
+    required this.durationSec,
+    required this.totalDistanceM,
+    required this.maxAltitudeM,
+    required this.homeErrorM,
+    required this.preset,
+    required this.ringsPassed,
+    required this.totalRings,
+    required this.collisions,
+    this.targetErrorM,
+  });
+
+  final double durationSec;
+  final double totalDistanceM;
+  final double maxAltitudeM;
+  final double homeErrorM;
+  final ArenaScenePreset preset;
+  final int ringsPassed;
+  final int totalRings;
+  final int collisions;
+  final double? targetErrorM;
+
+  String formatBrief({required bool zh}) {
+    final base = zh
+        ? '耗时 ${durationSec.toStringAsFixed(1)}s · 航程 ${totalDistanceM.toStringAsFixed(2)}m · 最高 ${maxAltitudeM.toStringAsFixed(2)}m · 偏离原点 ${homeErrorM.toStringAsFixed(2)}m'
+        : '${durationSec.toStringAsFixed(1)}s · Dist ${totalDistanceM.toStringAsFixed(2)}m · MaxH ${maxAltitudeM.toStringAsFixed(2)}m · Home ${homeErrorM.toStringAsFixed(2)}m';
+    if (preset == ArenaScenePreset.obstacleCourse) {
+      final extra = zh
+          ? ' · 穿环 $ringsPassed/$totalRings${collisions > 0 ? ' · 碰撞 $collisions 次' : ''}'
+          : ' · Rings $ringsPassed/$totalRings${collisions > 0 ? ' · Hits $collisions' : ''}';
+      return '$base$extra';
+    }
+    if (targetErrorM != null) {
+      final ok = targetErrorM! <= 0.35;
+      final extra = zh
+          ? ' · 落点误差 ${targetErrorM!.toStringAsFixed(2)}m (${ok ? '精准' : '偏差'})'
+          : ' · Pad err ${targetErrorM!.toStringAsFixed(2)}m (${ok ? 'Accurate' : 'Off'})';
+      return '$base$extra';
+    }
+    return base;
+  }
+}
+
+class WorkspaceLog {
+  WorkspaceLog(this.message, this.type);
+
+  final String message;
+  final String type;
+}

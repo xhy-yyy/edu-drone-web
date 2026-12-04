@@ -1,0 +1,3910 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'workspace/block_guide.dart';
+import 'workspace/drone_3d_arena.dart';
+import 'workspace/drone_stage.dart';
+import 'workspace/editor_view.dart';
+import 'workspace/workspace.dart';
+
+const _orientationChannel = EventChannel(
+  'com.edudrone.drone_edu_flutter/orientation_sensor',
+);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        systemNavigationBarColor: Color(0xFFDDF1FF),
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+    );
+  }
+  runApp(const DroneEduApp());
+}
+
+Widget _buildEditor(WorkspaceController controller) =>
+    EditorView(controller: controller);
+
+class DroneEduApp extends StatelessWidget {
+  const DroneEduApp({
+    super.key,
+    this.editorBuilder = _buildEditor,
+    this.orientationStream,
+  });
+
+  final Widget Function(WorkspaceController) editorBuilder;
+  final Stream<String>? orientationStream;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'EDU 小飞机',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFF0284C7),
+        primary: const Color(0xFF0EA5E9),
+        secondary: const Color(0xFF14B8A6),
+        error: const Color(0xFFEF4444),
+        surface: const Color(0xFFF0F9FF),
+      ),
+      useMaterial3: true,
+      scaffoldBackgroundColor: Colors.transparent,
+      textTheme: const TextTheme(
+        titleLarge: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.2,
+          color: Color(0xFF0F2942),
+        ),
+        titleMedium: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+          color: Color(0xFF0F2942),
+        ),
+        bodyMedium: TextStyle(fontSize: 13, color: Color(0xFF334155)),
+        bodySmall: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+      ),
+    ),
+    home: WorkspacePage(
+      editorBuilder: editorBuilder,
+      orientationStream: orientationStream,
+    ),
+  );
+}
+
+class WorkspacePage extends StatefulWidget {
+  const WorkspacePage({
+    super.key,
+    required this.editorBuilder,
+    this.orientationStream,
+  });
+
+  final Widget Function(WorkspaceController) editorBuilder;
+  final Stream<String>? orientationStream;
+
+  @override
+  State<WorkspacePage> createState() => _WorkspacePageState();
+}
+
+class _WorkspacePageState extends State<WorkspacePage> {
+  final controller = WorkspaceController();
+  bool showBluetooth = false;
+  bool showCompactPanel = true;
+  int _editorReloadKey = 0;
+  double? _customSidePanelWidth;
+  double? _customPortraitPanelHeight;
+  bool _draggingSplitter = false;
+
+  DeviceOrientation _lockedOrientation = DeviceOrientation.portraitUp;
+  DeviceOrientation? _suggestedOrientation;
+  StreamSubscription<dynamic>? _orientationSub;
+  Timer? _rotateHintTimer;
+
+  String text(String zh, String en) => controller.text(zh, en);
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get _isWindows =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addListener(_update);
+    controller.onCodePreview = _showCodePreviewDialog;
+    controller.onAlert = _showToast;
+    controller.onPreflightResult = _handlePreflightResult;
+    controller.onPhotoReceived = _showPhotoPreviewDialog;
+    _initOrientationSensor();
+  }
+
+  void _initOrientationSensor() {
+    final Stream<dynamic>? source = widget.orientationStream ??
+        (_isAndroid ? _orientationChannel.receiveBroadcastStream() : null);
+    if (source == null) return;
+    _orientationSub = source.listen(
+      (event) {
+        final detected = _parseOrientation(event?.toString());
+        if (detected == null || !mounted) return;
+        if (detected == _lockedOrientation) {
+          if (_suggestedOrientation != null) {
+            _rotateHintTimer?.cancel();
+            setState(() => _suggestedOrientation = null);
+          }
+          return;
+        }
+        _rotateHintTimer?.cancel();
+        setState(() => _suggestedOrientation = detected);
+        _rotateHintTimer = Timer(const Duration(seconds: 6), () {
+          if (mounted && _suggestedOrientation != null) {
+            setState(() => _suggestedOrientation = null);
+          }
+        });
+      },
+      onError: (_) {},
+    );
+  }
+
+  DeviceOrientation? _parseOrientation(String? value) => switch (value) {
+    'portraitUp' => DeviceOrientation.portraitUp,
+    'landscapeLeft' => DeviceOrientation.landscapeLeft,
+    'landscapeRight' => DeviceOrientation.landscapeRight,
+    _ => null,
+  };
+
+  Future<void> _applySuggestedOrientation() async {
+    final target = _suggestedOrientation;
+    if (target == null) return;
+    _rotateHintTimer?.cancel();
+    setState(() {
+      _lockedOrientation = target;
+      _suggestedOrientation = null;
+    });
+    final isTargetLandscape =
+        target == DeviceOrientation.landscapeLeft ||
+        target == DeviceOrientation.landscapeRight;
+    await SystemChrome.setPreferredOrientations([target]);
+    if (_isAndroid) {
+      await SystemChrome.setEnabledSystemUIMode(
+        isTargetLandscape
+            ? SystemUiMode.immersiveSticky
+            : SystemUiMode.edgeToEdge,
+      );
+      if (!isTargetLandscape) {
+        SystemChrome.setSystemUIOverlayStyle(
+          const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.dark,
+            systemNavigationBarColor: Color(0xFFDDF1FF),
+            systemNavigationBarIconBrightness: Brightness.dark,
+          ),
+        );
+      }
+    }
+  }
+
+  void _showToast(String message, String type) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final isError = type == 'error';
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(milliseconds: 2800),
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          backgroundColor: isError
+              ? const Color(0xFFDC2626)
+              : const Color(0xFF0F2942),
+          content: Row(
+            children: [
+              Icon(
+                isError
+                    ? Icons.error_outline_rounded
+                    : Icons.info_outline_rounded,
+                size: 18,
+                color: isError ? Colors.white : const Color(0xFF38BDF8),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+  }
+
+  void _update() {
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    if (_draggingSplitter) {
+      _draggingSplitter = false;
+      controller.popModalOverlay();
+    }
+    _rotateHintTimer?.cancel();
+    _orientationSub?.cancel();
+    controller.onPhotoReceived = null;
+    controller.onPreflightResult = null;
+    controller.onAlert = null;
+    controller.onCodePreview = null;
+    controller.removeListener(_update);
+    controller.dispose();
+    super.dispose();
+  }
+
+  void _handleRunPressed() {
+    if (controller.executing) {
+      controller.invoke('run');
+      return;
+    }
+    controller.invoke('preflightCheck');
+  }
+
+  Future<void> _handlePreflightResult(
+    List<PreflightIssue> issues,
+    double voltage,
+  ) async {
+    if (!mounted) return;
+    if (issues.isEmpty) {
+      controller.invoke('run');
+      return;
+    }
+    final hasError = issues.any((i) => i.severity == 'error');
+    final proceed = await _showOverlayDialog<bool>(
+      builder: (context) {
+        final size = MediaQuery.sizeOf(context);
+        final tight = size.height < 500 || size.width < 520;
+        final modalW = (size.width * (tight ? 0.90 : 0.65)).clamp(300.0, 480.0);
+        final modalMaxH = (size.height * (tight ? 0.88 : 0.72)).clamp(220.0, 460.0);
+        return Dialog(
+          backgroundColor: const Color(0xFFF8FCFF),
+          insetPadding: EdgeInsets.all(tight ? 10 : 24),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: modalW, maxHeight: modalMaxH),
+            child: Padding(
+              padding: EdgeInsets.all(tight ? 12 : 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: hasError
+                              ? const Color(0xFFFFF1F2)
+                              : const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          hasError
+                              ? Icons.error_outline_rounded
+                              : Icons.shield_outlined,
+                          size: 16,
+                          color: hasError
+                              ? const Color(0xFFE11D48)
+                              : const Color(0xFFD97706),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          text('起飞前安全检查', 'Pre-flight Safety Check'),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F2942),
+                          ),
+                        ),
+                      ),
+                      if (voltage > 0)
+                        Text(
+                          '${voltage.toStringAsFixed(2)}V',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF475569),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final issue in issues)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 7),
+                              padding: const EdgeInsets.all(9),
+                              decoration: BoxDecoration(
+                                color: issue.severity == 'error'
+                                    ? const Color(0xFFFFF1F2)
+                                    : const Color(0xFFFFFBEB),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: issue.severity == 'error'
+                                      ? const Color(0xFFFECDD3)
+                                      : const Color(0xFFFDE68A),
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    issue.severity == 'error'
+                                        ? Icons.cancel_outlined
+                                        : Icons.warning_amber_rounded,
+                                    size: 16,
+                                    color: issue.severity == 'error'
+                                        ? const Color(0xFFE11D48)
+                                        : const Color(0xFFD97706),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      issue.message,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: issue.severity == 'error'
+                                            ? const Color(0xFFBE123C)
+                                            : const Color(0xFF92400E),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: Text(text('返回修改', 'Back to edit')),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: hasError
+                              ? const Color(0xFFDC2626)
+                              : const Color(0xFF0EA5E9),
+                        ),
+                        onPressed: () => Navigator.pop(context, true),
+                        child: Text(text('仍要运行', 'Run anyway')),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (mounted && proceed == true) {
+      controller.invoke('run');
+    }
+  }
+
+  Future<void> _showPhotoPreviewDialog(DronePhoto photo) async {
+    if (!mounted) return;
+    final kb = (photo.byteLength / 1024).toStringAsFixed(1);
+    await _showOverlayDialog<void>(
+      builder: (context) {
+        final size = MediaQuery.sizeOf(context);
+        final tight = size.height < 500 || size.width < 520;
+        final modalW = (size.width * (tight ? 0.92 : 0.72)).clamp(300.0, 620.0);
+        final modalH = (size.height * (tight ? 0.90 : 0.78)).clamp(240.0, 520.0);
+        return Dialog(
+          backgroundColor: const Color(0xFFF8FCFF),
+          insetPadding: EdgeInsets.all(tight ? 8 : 20),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: SizedBox(
+            width: modalW,
+            height: modalH,
+            child: Padding(
+              padding: EdgeInsets.all(tight ? 10 : 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE0F2FE),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(
+                          Icons.photo_camera_rounded,
+                          size: 16,
+                          color: Color(0xFF0284C7),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              text('无人机拍照预览', 'Drone Photo Preview'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0F2942),
+                              ),
+                            ),
+                            Text(
+                              '${photo.filename} · $kb KB',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                        child: Text(text('关闭', 'Close')),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        color: const Color(0xFF0F172A),
+                        child: InteractiveViewer(
+                          minScale: 1.0,
+                          maxScale: 4.0,
+                          child: Image.memory(
+                            photo.bytes,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Text(
+                                  text('图像解码失败', 'Unable to decode image'),
+                                  style: const TextStyle(color: Colors.white70),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showBlockGuideDialog() async {
+    if (!mounted) return;
+    await _showOverlayDialog<void>(
+      builder: (context) => BlockGuideDialog(zh: controller.zh),
+    );
+  }
+
+  Future<String?> _promptProjectName({
+    required String title,
+    String initial = '',
+  }) async {
+    final textController = TextEditingController(text: initial);
+    try {
+      return await _showOverlayDialog<String>(
+        builder: (context) => AlertDialog(
+          backgroundColor: const Color(0xFFF8FCFF),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          titlePadding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+          contentPadding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+          actionsPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Text(
+            title,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+          content: SingleChildScrollView(
+            child: TextField(
+              controller: textController,
+              autofocus: true,
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: Colors.white,
+                hintText: text('输入项目名称', 'Enter project name'),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onSubmitted: (v) => Navigator.pop(context, v.trim()),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(text('取消', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(context, textController.text.trim()),
+              child: Text(text('确定', 'OK')),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      textController.dispose();
+    }
+  }
+
+  Future<void> _showProjectsDialog() async {
+    if (!mounted) return;
+    await _showOverlayDialog<void>(
+      builder: (dialogContext) => ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final size = MediaQuery.sizeOf(context);
+          final tight = size.height < 500 || size.width < 520;
+          final modalW = (size.width * (tight ? 0.94 : 0.72)).clamp(300.0, 580.0);
+          final modalH = (size.height * (tight ? 0.90 : 0.76)).clamp(240.0, 500.0);
+          return Dialog(
+            backgroundColor: const Color(0xFFF8FCFF),
+            insetPadding: EdgeInsets.all(tight ? 8 : 20),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: SizedBox(
+              width: modalW,
+              height: modalH,
+              child: Padding(
+                padding: EdgeInsets.all(tight ? 10 : 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE0F2FE),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.workspaces_outline,
+                            size: 16,
+                            color: Color(0xFF0284C7),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            text('我的项目', 'My Projects'),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0F2942),
+                            ),
+                          ),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                          ),
+                          onPressed: () => Navigator.pop(dialogContext),
+                          child: Text(text('完成', 'Done')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFFE0F2FE),
+                              foregroundColor: const Color(0xFF0369A1),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () async {
+                              final name = await _promptProjectName(
+                                title: text('新建空白项目', 'New Blank Project'),
+                              );
+                              if (name != null && name.isNotEmpty) {
+                                controller.invoke('projectCreate', name);
+                              }
+                            },
+                            icon: const Icon(Icons.add_rounded, size: 16),
+                            label: Text(text('新建空白', 'New')),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF0369A1),
+                              side: const BorderSide(color: Color(0xFFBAE6FD)),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () async {
+                              final name = await _promptProjectName(
+                                title: text('另存当前为新项目', 'Save Current As'),
+                                initial: '${controller.activeProjectName} 2',
+                              );
+                              if (name != null && name.isNotEmpty) {
+                                controller.invoke('projectSaveAs', name);
+                              }
+                            },
+                            icon: const Icon(Icons.copy_all_rounded, size: 15),
+                            label: Text(text('另存为', 'Save As')),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF334155),
+                              side: const BorderSide(color: Color(0xFFCBD5E1)),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () {
+                              Navigator.pop(dialogContext);
+                              controller.invoke('open');
+                            },
+                            icon: const Icon(Icons.file_open_outlined, size: 15),
+                            label: Text(text('导入 JSON', 'Import')),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF334155),
+                              side: const BorderSide(color: Color(0xFFCBD5E1)),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () {
+                              Navigator.pop(dialogContext);
+                              controller.invoke('save');
+                            },
+                            icon: const Icon(Icons.download_outlined, size: 15),
+                            label: Text(text('导出 JSON', 'Export')),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: controller.projects.isEmpty
+                          ? Center(
+                              child: Text(
+                                text('暂无保存的项目', 'No saved projects yet'),
+                                style: const TextStyle(color: Color(0xFF64748B)),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: controller.projects.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (context, idx) {
+                                final p = controller.projects[idx];
+                                final isActive =
+                                    p.id == controller.activeProjectId;
+                                return Material(
+                                  color: isActive
+                                      ? const Color(0xFFE0F2FE)
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(11),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(11),
+                                    onTap: isActive
+                                        ? null
+                                        : () {
+                                            controller.invoke(
+                                              'projectOpen',
+                                              p.id,
+                                            );
+                                            Navigator.pop(dialogContext);
+                                          },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(11),
+                                        border: Border.all(
+                                          color: isActive
+                                              ? const Color(0xFF38BDF8)
+                                              : const Color(0xFFD5ECF9),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            isActive
+                                                ? Icons.folder_open_rounded
+                                                : Icons.description_outlined,
+                                            size: 18,
+                                            color: isActive
+                                                ? const Color(0xFF0284C7)
+                                                : const Color(0xFF64748B),
+                                          ),
+                                          const SizedBox(width: 9),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        p.name,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          fontSize: 13,
+                                                          color: Color(
+                                                            0xFF0F2942,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (isActive) ...[
+                                                      const SizedBox(width: 6),
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 5,
+                                                              vertical: 1,
+                                                            ),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color: const Color(
+                                                                0xFF0284C7,
+                                                              ),
+                                                              borderRadius:
+                                                                  BorderRadius.circular(
+                                                                    4,
+                                                                  ),
+                                                            ),
+                                                        child: Text(
+                                                          text('当前', 'Active'),
+                                                          style:
+                                                              const TextStyle(
+                                                                fontSize: 9.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                color: Colors
+                                                                    .white,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                                Text(
+                                                  '${p.blockCount} ${text('块积木', 'blocks')}',
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    color: Color(0xFF64748B),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            tooltip: text('重命名', 'Rename'),
+                                            onPressed: () async {
+                                              final next =
+                                                  await _promptProjectName(
+                                                    title: text(
+                                                      '重命名项目',
+                                                      'Rename Project',
+                                                    ),
+                                                    initial: p.name,
+                                                  );
+                                              if (next != null &&
+                                                  next.isNotEmpty) {
+                                                controller.invoke(
+                                                  'projectRename',
+                                                  '{"id":"${p.id}","name":${_jsonString(next)}}',
+                                                );
+                                              }
+                                            },
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                              size: 16,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            tooltip: text('复制', 'Duplicate'),
+                                            onPressed: () => controller.invoke(
+                                              'projectDuplicate',
+                                              p.id,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.copy_rounded,
+                                              size: 16,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            tooltip: text('删除', 'Delete'),
+                                            onPressed: () => controller.invoke(
+                                              'projectDelete',
+                                              p.id,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 16,
+                                              color: Color(0xFFDC2626),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  String _jsonString(String input) =>
+      '"${input.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"';
+
+  Future<T?> _showOverlayDialog<T>({required WidgetBuilder builder}) async {
+    controller.pushModalOverlay();
+    try {
+      return await showDialog<T>(context: context, builder: builder);
+    } finally {
+      controller.popModalOverlay();
+    }
+  }
+
+  Future<void> _clear() async {
+    if (controller.blockCount == 0) return;
+    final confirmed = await _showOverlayDialog<bool>(
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFFF8FCFF),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(text('清空积木', 'Clear blocks')),
+        content: Text(text('要清空当前工作区吗？', 'Clear the current workspace?')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(text('取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(text('清空', 'Clear')),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) controller.invoke('clear');
+  }
+
+  Future<void> _showTemplatesDialog() async {
+    final templates = [
+      (
+        id: 'hover',
+        icon: Icons.flight_takeoff_rounded,
+        accent: const Color(0xFF16A34A),
+        title: text('入门起降悬停', 'Basic Takeoff & Hover'),
+        desc: text(
+          '起飞至 100cm → 悬停 2 秒 → 平稳降落，适合第一节课熟悉操作。',
+          'Take off to 100cm, hover for 2s, and land smoothly.',
+        ),
+      ),
+      (
+        id: 'square',
+        icon: Icons.crop_square_rounded,
+        accent: const Color(0xFF0284C7),
+        title: text('方形巡航（循环练习）', 'Square Patrol (Loop)'),
+        desc: text(
+          '使用重复 4 次循环完成正方形航线飞行，学习循环与角度控制。',
+          'Fly a 4-sided square path using a repeat loop and 90° turns.',
+        ),
+      ),
+      (
+        id: 'lights',
+        icon: Icons.light_mode_rounded,
+        accent: const Color(0xFF9333EA),
+        title: text('灯光秀与 360° 旋转', 'RGB Light Show & 360° Spin'),
+        desc: text(
+          '切换机载 RGB 大灯颜色并在空中完成 360° 旋转演示。',
+          'Change RGB LED colors and perform a 360° mid-air spin.',
+        ),
+      ),
+      (
+        id: 'sensors',
+        icon: Icons.sensors_rounded,
+        accent: const Color(0xFF0D9488),
+        title: text('传感器实时监测面板', 'Live Sensor Monitor'),
+        desc: text(
+          '一键放置电压、激光定高、光流与陀螺仪积木，激活右侧遥测条。',
+          'Place voltage, laser height, optical flow, and gyro sensor blocks.',
+        ),
+      ),
+    ];
+
+    final selected = await _showOverlayDialog<String>(
+      builder: (context) {
+        final size = MediaQuery.sizeOf(context);
+        final isLandscapeTight = size.height < 500;
+        final isNarrow = size.width < 520;
+        final modalW = (size.width * (isLandscapeTight || isNarrow ? 0.94 : 0.70))
+            .clamp(300.0, 620.0);
+        final modalMaxH = (size.height * (isLandscapeTight ? 0.90 : 0.78))
+            .clamp(240.0, 520.0);
+
+        Widget buildTplCard(
+          ({
+            String id,
+            IconData icon,
+            Color accent,
+            String title,
+            String desc,
+          }) tpl,
+        ) => Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(11),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(11),
+            onTap: () => Navigator.pop(context, tpl.id),
+            child: Container(
+              padding: EdgeInsets.all(isLandscapeTight ? 9 : 11),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: const Color(0xFFD5ECF9)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: tpl.accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(tpl.icon, color: tpl.accent, size: 19),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tpl.title,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            color: Color(0xFF0F2942),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          tpl.desc,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Color(0xFF94A3B8),
+                    size: 18,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        return Dialog(
+          backgroundColor: const Color(0xFFF8FCFF),
+          insetPadding: EdgeInsets.all(isLandscapeTight || isNarrow ? 8 : 20),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: modalW, maxHeight: modalMaxH),
+            child: Padding(
+              padding: EdgeInsets.all(isLandscapeTight ? 10 : 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE0F2FE),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(
+                          Icons.menu_book_rounded,
+                          size: 16,
+                          color: Color(0xFF0284C7),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          text('教学示例模板', 'Flight Mission Templates'),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F2942),
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                        child: Text(text('关闭', 'Close')),
+                      ),
+                    ],
+                  ),
+                  if (controller.blockCount > 0) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            size: 15,
+                            color: Color(0xFFD97706),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              text(
+                                '加载模板将替换当前画布上的积木（可点击撤销恢复）。',
+                                'Loading a template replaces current blocks (Undo supported).',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF92400E),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: (modalW >= 560 && isLandscapeTight)
+                          ? Column(
+                              children: [
+                                for (var i = 0; i < templates.length; i += 2)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 7),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: buildTplCard(templates[i]),
+                                        ),
+                                        const SizedBox(width: 7),
+                                        Expanded(
+                                          child: i + 1 < templates.length
+                                              ? buildTplCard(templates[i + 1])
+                                              : const SizedBox.shrink(),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (final tpl in templates)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 7),
+                                    child: buildTplCard(tpl),
+                                  ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    if (mounted && selected != null) {
+      controller.invoke('template', selected);
+    }
+  }
+
+  Future<void> _showCodePreviewDialog(String code) async {
+    if (!mounted) return;
+    final displayCode = code.trim().isEmpty
+        ? text('// 画布中暂无积木，拖入积木或加载示例模板后即可查看生成的 JavaScript 飞行代码。', '// No blocks yet. Drag blocks or load a template to preview generated JavaScript.')
+        : code;
+    await _showOverlayDialog<void>(
+      builder: (context) {
+        final size = MediaQuery.sizeOf(context);
+        final tight = size.height < 500 || size.width < 520;
+        final modalW = (size.width * (tight ? 0.94 : 0.72)).clamp(300.0, 620.0);
+        final modalH = (size.height * (tight ? 0.90 : 0.72)).clamp(230.0, 460.0);
+        return Dialog(
+          backgroundColor: const Color(0xFFF8FCFF),
+          insetPadding: EdgeInsets.all(tight ? 8 : 20),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: SizedBox(
+            width: modalW,
+            height: modalH,
+            child: Padding(
+              padding: EdgeInsets.all(tight ? 10 : 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE0F2FE),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(
+                          Icons.code_rounded,
+                          size: 16,
+                          color: Color(0xFF0284C7),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          text('生成的 JavaScript 代码', 'Generated JavaScript'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F2942),
+                          ),
+                        ),
+                      ),
+                      if (code.trim().isNotEmpty) ...[
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                          ),
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: code));
+                            if (context.mounted) Navigator.pop(context);
+                          },
+                          icon: const Icon(Icons.copy_rounded, size: 15),
+                          label: Text(text('复制代码', 'Copy code')),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                        child: Text(text('关闭', 'Close')),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F2942),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFF38BDF8)),
+                      ),
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          displayCode,
+                          style: const TextStyle(
+                            fontFamily: 'Consolas',
+                            fontSize: 12.5,
+                            height: 1.55,
+                            color: Color(0xFFE0F2FE),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String? _mapBlocklyKey(LogicalKeyboardKey key) {
+    if (key == LogicalKeyboardKey.space) return ' ';
+    if (key == LogicalKeyboardKey.arrowUp) return 'ArrowUp';
+    if (key == LogicalKeyboardKey.arrowDown) return 'ArrowDown';
+    if (key == LogicalKeyboardKey.arrowLeft) return 'ArrowLeft';
+    if (key == LogicalKeyboardKey.arrowRight) return 'ArrowRight';
+    if (key == LogicalKeyboardKey.keyA) return 'a';
+    if (key == LogicalKeyboardKey.keyB) return 'b';
+    if (key == LogicalKeyboardKey.keyC) return 'c';
+    return null;
+  }
+
+  Future<void> _showFullScreen3DArena() async {
+    if (!mounted) return;
+    bool onArenaKey(KeyEvent event) {
+      final mapped = _mapBlocklyKey(event.logicalKey);
+      if (mapped == null) return false;
+      if (event is KeyDownEvent && controller.ready) {
+        controller.invoke('keyPress', mapped);
+      }
+      // Consume KeyDown / KeyRepeat / KeyUp so focused dialog buttons never steal Space/Arrows
+      return true;
+    }
+
+    bool manualVirtualKeys = false;
+    HardwareKeyboard.instance.addHandler(onArenaKey);
+    try {
+      await _showOverlayDialog<void>(
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setModalState) => ListenableBuilder(
+            listenable: Listenable.merge([controller, controller.telemetryTick]),
+            builder: (context, _) {
+              final connected = controller.connected != null;
+              final showKeysBar =
+                  manualVirtualKeys || controller.activeKeys.isNotEmpty;
+          final x = (controller.readings['opticalFlowX'] ?? 0).toDouble();
+          final y = (controller.readings['opticalFlowY'] ?? 0).toDouble();
+          final heading = (controller.readings['gyroZ'] ?? 0).toDouble();
+          final alt =
+              (controller.readings['laserHeight'] ??
+                      controller.readings['pressureAltitude'] ??
+                      0)
+                  .toDouble();
+          final pitch = (controller.readings['simPitch'] ?? 0).toDouble();
+          final roll = (controller.readings['simRoll'] ?? 0).toDouble();
+          final speedMs = (controller.readings['simSpeed'] ?? 0).toDouble();
+          final ledColor = Color.fromARGB(
+            255,
+            (controller.readings['ledR'] ?? 14).toInt().clamp(0, 255),
+            (controller.readings['ledG'] ?? 165).toInt().clamp(0, 255),
+            (controller.readings['ledB'] ?? 233).toInt().clamp(0, 255),
+          );
+          final size = MediaQuery.sizeOf(context);
+          final isTightModal = size.width < 880 || size.height < 480;
+          final modalW = (size.width * (isTightModal ? 0.94 : 0.86))
+              .clamp(320.0, 940.0);
+          final modalH = (size.height * (isTightModal ? 0.92 : 0.84))
+              .clamp(280.0, 620.0);
+
+          return Dialog(
+            backgroundColor: Colors.transparent,
+            insetPadding: EdgeInsets.all(isTightModal ? 8 : 14),
+            child: SizedBox(
+              width: modalW,
+              height: modalH,
+              child: _GlassSurface(
+                borderRadius: isTightModal ? 15 : 18,
+                padding: EdgeInsets.all(isTightModal ? 9 : 12),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: isTightModal ? 24 : 28,
+                          height: isTightModal ? 24 : 28,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF0284C7), Color(0xFF14B8A6)],
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Center(
+                            child: BrandQuadcopterIcon(
+                              size: isTightModal ? 14 : 16,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            isTightModal
+                                ? text('3D 试飞场', '3D View')
+                                : text('三维试飞场', '3D Flight View'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: isTightModal ? 13.5 : 15,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF0F2942),
+                            ),
+                          ),
+                        ),
+                        if (!connected &&
+                            controller.blockCount == 0 &&
+                            controller.ready) ...[
+                          FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFFE0F2FE),
+                              foregroundColor: const Color(0xFF0369A1),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isTightModal ? 9 : 11,
+                                vertical: isTightModal ? 6 : 8,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () {
+                              controller.invoke('template', 'square');
+                            },
+                            icon: const Icon(Icons.menu_book_rounded, size: 15),
+                            label: Text(
+                              isTightModal
+                                  ? text('示例', 'Demo')
+                                  : text('载入方形巡航示例', 'Load Square Demo'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        if (!connected) ...[
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: controller.simulating
+                                  ? const Color(0xFFF59E0B)
+                                  : const Color(0xFF0EA5E9),
+                              foregroundColor: Colors.white,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isTightModal ? 10 : 14,
+                                vertical: isTightModal ? 6 : 8,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: controller.ready
+                                ? () => controller.invoke('simulate')
+                                : null,
+                            icon: Icon(
+                              controller.simulating
+                                  ? Icons.stop_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 17,
+                            ),
+                            label: Text(
+                              controller.simulating
+                                  ? text('停止', 'Stop')
+                                  : isTightModal
+                                  ? text('试飞', 'Sim')
+                                  : text('开始模拟试飞', 'Start Sim'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF0369A1),
+                              backgroundColor: Colors.white.withValues(
+                                alpha: 0.9,
+                              ),
+                              side: const BorderSide(color: Color(0xFFBAE6FD)),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isTightModal ? 9 : 12,
+                                vertical: isTightModal ? 6 : 8,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: controller.ready
+                                ? controller.resetSimulation
+                                : null,
+                            icon: const Icon(Icons.home_rounded, size: 16),
+                            label: Text(
+                              text('归位', 'Reset'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (controller.simulating || controller.executing) ...[
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: controller.paused
+                                ? text('继续', 'Resume')
+                                : text('暂停', 'Pause'),
+                            onPressed: controller.togglePause,
+                            icon: Icon(
+                              controller.paused
+                                  ? Icons.play_circle_outline_rounded
+                                  : Icons.pause_circle_outline_rounded,
+                              color: const Color(0xFF0284C7),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: text('单步执行下一块积木', 'Step next block'),
+                            onPressed: controller.stepDebug,
+                            icon: const Icon(
+                              Icons.skip_next_rounded,
+                              color: Color(0xFF0284C7),
+                            ),
+                          ),
+                        ],
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: text('虚拟按键条', 'Virtual keypad'),
+                          onPressed: () => setModalState(
+                            () => manualVirtualKeys = !manualVirtualKeys,
+                          ),
+                          icon: Icon(
+                            Icons.keyboard_alt_outlined,
+                            size: 19,
+                            color: showKeysBar
+                                ? const Color(0xFF0284C7)
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: text('关闭', 'Close'),
+                          onPressed: () => Navigator.pop(dialogContext),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: isTightModal ? 7 : 10),
+                    Expanded(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFBAE6FD)),
+                        ),
+                        child: Drone3DArena(
+                          x: x,
+                          y: y,
+                          altitude: alt,
+                          headingDeg: heading,
+                          pitchDeg: pitch,
+                          rollDeg: roll,
+                          speedMs: speedMs,
+                          connected: connected,
+                          executing: controller.executing,
+                          simulating: controller.simulating,
+                          ledColor: ledColor,
+                          trail: controller.flightTrail,
+                          timeScale: controller.simTimeScale,
+                          onTimeScaleChanged: controller.setSimTimeScale,
+                          scenePreset: controller.arenaPreset,
+                          onScenePresetChanged: controller.setArenaPreset,
+                          activeCommand: controller.simCommand,
+                          zh: controller.zh,
+                          statusLabel: controller.paused
+                              ? text('已暂停', 'Paused')
+                              : controller.simulating
+                              ? text('模拟中', 'Simulating')
+                              : connected
+                              ? text('已连接', 'Connected')
+                              : text('待机', 'Ready'),
+                          onClearTrail: controller.clearTrail,
+                          onResetSim: controller.resetSimulation,
+                        ),
+                      ),
+                    ),
+                    if (showKeysBar) ...[
+                      const SizedBox(height: 6),
+                      _VirtualKeyBar(
+                        zh: controller.zh,
+                        highlightedKeys: controller.activeKeys,
+                        onKeyTap: (k) {
+                          if (controller.ready) controller.invoke('keyPress', k);
+                        },
+                      ),
+                    ],
+                    if (controller.lastFlightSummary != null) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFA7F3D0)),
+                        ),
+                        child: Text(
+                          controller.lastFlightSummary!.formatBrief(
+                            zh: controller.zh,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF047857),
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (controller.latestLog != null &&
+                        !(isTightModal &&
+                            controller.lastFlightSummary != null)) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: controller.latestLog!.type == 'warning'
+                              ? const Color(0xFFFFFBEB)
+                              : controller.latestLog!.type == 'error'
+                              ? const Color(0xFFFFF1F2)
+                              : const Color(0xFFF0F9FF),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: controller.latestLog!.type == 'warning'
+                                ? const Color(0xFFFDE68A)
+                                : controller.latestLog!.type == 'error'
+                                ? const Color(0xFFFECDD3)
+                                : const Color(0xFFCFE8F8),
+                          ),
+                        ),
+                        child: Text(
+                          controller.latestLog!.message,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: controller.latestLog!.type == 'warning'
+                                ? const Color(0xFF92400E)
+                                : controller.latestLog!.type == 'error'
+                                ? const Color(0xFFBE123C)
+                                : const Color(0xFF0369A1),
+                          ),
+                        ),
+                      ),
+                    ],
+                    SizedBox(height: isTightModal ? 7 : 10),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _TelemetryChip(
+                            text('X 坐标', 'X'),
+                            '${x.toStringAsFixed(2)} m',
+                          ),
+                          const SizedBox(width: 8),
+                          _TelemetryChip(
+                            text('Y 坐标', 'Y'),
+                            '${y.toStringAsFixed(2)} m',
+                          ),
+                          const SizedBox(width: 8),
+                          _TelemetryChip(
+                            text('高度', 'Height'),
+                            '${alt.toStringAsFixed(2)} m',
+                          ),
+                          const SizedBox(width: 8),
+                          _TelemetryChip(
+                            text('航向', 'Heading'),
+                            '${heading.toStringAsFixed(0)}°',
+                          ),
+                          const SizedBox(width: 8),
+                          _TelemetryChip(
+                            text('俯仰', 'Pitch'),
+                            '${pitch.toStringAsFixed(1)}°',
+                          ),
+                          const SizedBox(width: 8),
+                          _TelemetryChip(
+                            text('横滚', 'Roll'),
+                            '${roll.toStringAsFixed(1)}°',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+            },
+          ),
+        ),
+      );
+    } finally {
+      HardwareKeyboard.instance.removeHandler(onArenaKey);
+    }
+  }
+
+  Future<void> _handleBackPressed() async {
+    if (showBluetooth) {
+      setState(() => showBluetooth = false);
+      return;
+    }
+    final isConnectedOrRunning =
+        controller.connected != null || controller.executing;
+    final confirmed = await _showOverlayDialog<bool>(
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFFF8FCFF),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(text('退出应用', 'Exit app')),
+        content: Text(
+          isConnectedOrRunning
+              ? text(
+                  '当前无人机已连接或正在运行，退出将断开蓝牙连接，确定要退出吗？',
+                  'A drone is connected or running. Exiting will disconnect Bluetooth. Exit anyway?',
+                )
+              : text('确定要退出 EDU 小飞机吗？', 'Exit EDU Drone?'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(text('取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(text('退出', 'Exit')),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) {
+      await SystemNavigator.pop();
+    }
+  }
+
+  void _toggleBluetooth({required bool compact}) {
+    setState(() {
+      showBluetooth = !showBluetooth;
+      if (compact && showBluetooth) {
+        showCompactPanel = true;
+      }
+    });
+  }
+
+  Widget _toolbar(
+    BuildContext context, {
+    required bool compact,
+    required bool compactLandscape,
+  }) {
+    final connected = controller.connected != null;
+    final tight = compact || compactLandscape;
+
+    final brand = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: tight ? 28 : 34,
+          height: tight ? 28 : 34,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(tight ? 8 : 10),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF0284C7), Color(0xFF14B8A6)],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0284C7).withValues(alpha: 0.24),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Center(child: BrandQuadcopterIcon(size: tight ? 16 : 20)),
+        ),
+        const SizedBox(width: 9),
+        Text(
+          text('EDU 小飞机', 'EDU Drone'),
+          style: tight
+              ? Theme.of(context).textTheme.titleMedium
+              : Theme.of(context).textTheme.titleLarge,
+        ),
+      ],
+    );
+
+    final fileGroup = Container(
+      padding: EdgeInsets.symmetric(horizontal: tight ? 3 : 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0F9FF).withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: const Color(0xFFBAE6FD)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _FileToolButton(
+            icon: Icons.workspaces_outline,
+            label: text('项目', 'Projects'),
+            tooltip: text('我的项目列表', 'My projects'),
+            compact: tight,
+            highlighted: !tight,
+            onPressed: controller.ready ? _showProjectsDialog : null,
+          ),
+          _FileToolButton(
+            icon: Icons.folder_open_rounded,
+            label: text('打开项目', 'Open'),
+            tooltip: text('打开 JSON', 'Open JSON'),
+            compact: tight,
+            onPressed: controller.ready ? () => controller.invoke('open') : null,
+          ),
+          _FileToolButton(
+            icon: Icons.save_outlined,
+            label: text('保存', 'Save'),
+            tooltip: text('保存 JSON (Ctrl+S)', 'Save JSON (Ctrl+S)'),
+            compact: tight,
+            onPressed: controller.ready ? () => controller.invoke('save') : null,
+          ),
+          _FileToolButton(
+            icon: Icons.delete_sweep_outlined,
+            label: text('清空', 'Clear'),
+            tooltip: text('清空积木', 'Clear blocks'),
+            compact: tight,
+            onPressed: controller.ready && controller.blockCount > 0
+                ? _clear
+                : null,
+          ),
+        ],
+      ),
+    );
+
+    final ideToolsGroup = Container(
+      padding: EdgeInsets.symmetric(horizontal: tight ? 2 : 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0F9FF).withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: const Color(0xFFBAE6FD)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _FileToolButton(
+            icon: Icons.undo_rounded,
+            label: text('撤销', 'Undo'),
+            tooltip: text('撤销 (Ctrl+Z)', 'Undo (Ctrl+Z)'),
+            compact: true,
+            onPressed: controller.ready && controller.canUndo
+                ? () => controller.invoke('undo')
+                : null,
+          ),
+          _FileToolButton(
+            icon: Icons.redo_rounded,
+            label: text('重做', 'Redo'),
+            tooltip: text('重做 (Ctrl+Y)', 'Redo (Ctrl+Y)'),
+            compact: true,
+            onPressed: controller.ready && controller.canRedo
+                ? () => controller.invoke('redo')
+                : null,
+          ),
+          _FileToolButton(
+            icon: Icons.format_align_left_rounded,
+            label: text('整理', 'Tidy'),
+            tooltip: text('整理并居中积木', 'Clean up & center blocks'),
+            compact: true,
+            onPressed: controller.ready && controller.blockCount > 0
+                ? () => controller.invoke('cleanup')
+                : null,
+          ),
+          _FileToolButton(
+            icon: Icons.menu_book_rounded,
+            label: text('示例', 'Templates'),
+            tooltip: text('教学示例模板', 'Mission templates'),
+            compact: tight,
+            onPressed: controller.ready ? _showTemplatesDialog : null,
+          ),
+          _FileToolButton(
+            icon: Icons.code_rounded,
+            label: text('代码', 'Code'),
+            tooltip: text('查看生成代码', 'Preview JavaScript'),
+            compact: tight,
+            onPressed: controller.ready
+                ? () => controller.invoke('previewCode')
+                : null,
+          ),
+          _FileToolButton(
+            icon: Icons.help_outline_rounded,
+            label: text('手册', 'Guide'),
+            tooltip: text('积木参数手册', 'Block parameter guide'),
+            compact: true,
+            onPressed: _showBlockGuideDialog,
+          ),
+        ],
+      ),
+    );
+
+    final bluetoothButton = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        gradient: connected
+            ? const LinearGradient(
+                colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+              )
+            : null,
+        color: connected
+            ? null
+            : showBluetooth
+            ? const Color(0xFFE0F2FE)
+            : Colors.white.withValues(alpha: 0.88),
+        border: connected
+            ? null
+            : Border.all(color: const Color(0xFF7DD3FC), width: 1.1),
+        boxShadow: connected
+            ? [
+                BoxShadow(
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.28),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () => _toggleBluetooth(compact: tight),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: tight ? 10 : 15,
+              vertical: tight ? 6 : 8,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (connected)
+                  Container(
+                    width: 7,
+                    height: 7,
+                    margin: const EdgeInsets.only(right: 7),
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xFFA7F3D0),
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(right: 5),
+                    child: Icon(
+                      Icons.bluetooth_rounded,
+                      size: tight ? 15 : 17,
+                      color: const Color(0xFF0284C7),
+                    ),
+                  ),
+                Text(
+                  controller.connected != null
+                      ? compact
+                            ? controller.connected!
+                            : '${controller.connected} · ${text('已连接', 'Connected')}'
+                      : compact
+                      ? text('蓝牙', 'BLE')
+                      : text('蓝牙 · 未连接', 'Bluetooth · Disconnected'),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: tight ? 12 : 12.5,
+                    color: connected ? Colors.white : const Color(0xFF0369A1),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final langButton = TextButton(
+      style: TextButton.styleFrom(
+        foregroundColor: const Color(0xFF0F2942),
+        backgroundColor: Colors.white.withValues(alpha: 0.88),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+          side: const BorderSide(color: Color(0xFFBAE6FD)),
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: tight ? 10 : 13,
+          vertical: tight ? 5 : 8,
+        ),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      onPressed: () =>
+          controller.setLanguage(controller.zh ? 'en-US' : 'zh-CN'),
+      child: Text(
+        controller.zh ? 'English' : '中文',
+        style: TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: tight ? 11.5 : 12.5,
+        ),
+      ),
+    );
+
+    final panelToggleButton = tight
+        ? IconButton(
+            visualDensity: VisualDensity.compact,
+            onPressed: () => setState(() {
+              showCompactPanel = !showCompactPanel;
+              if (!showCompactPanel) showBluetooth = false;
+            }),
+            tooltip: showCompactPanel
+                ? text('收起控制面板', 'Collapse control panel')
+                : text('展开控制面板', 'Expand control panel'),
+            icon: Icon(
+              compactLandscape
+                  ? (showCompactPanel
+                        ? Icons.view_sidebar_rounded
+                        : Icons.view_sidebar_outlined)
+                  : (showCompactPanel
+                        ? Icons.keyboard_arrow_down_rounded
+                        : Icons.keyboard_arrow_up_rounded),
+              size: 20,
+              color: const Color(0xFF0284C7),
+            ),
+          )
+        : null;
+
+    final rightControls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (tight && connected && !showCompactPanel) ...[
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            onPressed: () => controller.invoke('run'),
+            tooltip: controller.executing
+                ? text('停止程序', 'Stop program')
+                : text('开始运行', 'Run program'),
+            icon: Icon(
+              controller.executing
+                  ? Icons.stop_circle_rounded
+                  : Icons.play_circle_fill_rounded,
+              color: const Color(0xFF0EA5E9),
+              size: 22,
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            onPressed: () => controller.invoke('emergencyStop'),
+            tooltip: text('急停', 'Emergency stop'),
+            icon: const Icon(
+              Icons.emergency_rounded,
+              color: Color(0xFFEF4444),
+              size: 20,
+            ),
+          ),
+        ],
+        bluetoothButton,
+        if (panelToggleButton != null) ...[
+          const SizedBox(width: 4),
+          panelToggleButton,
+        ],
+        SizedBox(width: tight ? 6 : 10),
+        langButton,
+      ],
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        tight ? 8 : 12,
+        tight ? 5 : 10,
+        tight ? 8 : 12,
+        0,
+      ),
+      child: _GlassSurface(
+        borderRadius: tight ? 10 : 12,
+        padding: EdgeInsets.symmetric(
+          horizontal: tight ? 8 : 14,
+          vertical: tight ? 4 : 7,
+        ),
+        child: compact
+            ? Row(
+                children: [
+                  brand,
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          fileGroup,
+                          const SizedBox(width: 5),
+                          ideToolsGroup,
+                          const SizedBox(width: 5),
+                          langButton,
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  bluetoothButton,
+                  ?panelToggleButton,
+                ],
+              )
+            : Row(
+                children: [
+                  brand,
+                  SizedBox(width: tight ? 8 : 14),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          fileGroup,
+                          SizedBox(width: tight ? 6 : 8),
+                          ideToolsGroup,
+                        ],
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: tight ? 8 : 12),
+                  rightControls,
+                ],
+              ),
+      ),
+    );
+  }
+
+  String _bluetoothUnavailableHint() {
+    if (!controller.ready) {
+      return text('正在初始化积木编辑器，请稍候…', 'Initializing Blockly editor…');
+    }
+    if (kIsWeb) {
+      return text(
+        '请在支持 Web Bluetooth 的 Chrome 或 Edge 中通过 localhost 或 HTTPS 打开。',
+        'Open this app over localhost or HTTPS in Chrome or Edge with Web Bluetooth.',
+      );
+    }
+    if (_isAndroid) {
+      return text(
+        '蓝牙通道暂不可用，请确认已开启手机蓝牙并授予附近设备权限。',
+        'Bluetooth is unavailable. Turn on Bluetooth and grant Nearby Devices permission.',
+      );
+    }
+    return text(
+      '蓝牙通道暂不可用，请确认系统蓝牙已开启。',
+      'Bluetooth is unavailable. Please make sure system Bluetooth is turned on.',
+    );
+  }
+
+  Widget _bluetoothPanel(BuildContext context, {required bool tight}) {
+    final available = controller.ready && controller.compatible;
+    final openSettings = controller.openBluetoothSettings;
+    return _GlassCard(
+      icon: Icons.bluetooth_searching_rounded,
+      accent: const Color(0xFF0284C7),
+      heading: text('蓝牙设备', 'Bluetooth devices'),
+      compact: tight,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFE0F2FE),
+              foregroundColor: const Color(0xFF0369A1),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: available && !controller.busy
+                ? () => controller.invoke('scan')
+                : null,
+            icon: const Icon(Icons.radar_rounded, size: 18),
+            label: Text(
+              controller.busy
+                  ? text('正在处理…', 'Working…')
+                  : text('搜索 PZ 设备', 'Search for PZ devices'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+          if (controller.connected == null &&
+              controller.lastDeviceName != null)
+            Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0F9FF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFBAE6FD)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.history_rounded,
+                    size: 16,
+                    color: Color(0xFF0284C7),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${text('上次设备：', 'Last: ')}${controller.lastDeviceName!}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F2942),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: available && !controller.busy
+                        ? controller.reconnectLastDevice
+                        : null,
+                    child: Text(text('一键重连', 'Reconnect')),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 15,
+                    tooltip: text('忘记设备', 'Forget'),
+                    onPressed: controller.forgetLastDevice,
+                    icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B)),
+                  ),
+                ],
+              ),
+            ),
+          if (!available)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _bluetoothUnavailableHint(),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          if (_isAndroid)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                text(
+                  '提示：首次搜索请允许“附近设备”权限；Android 11 及以下需同时开启系统定位。',
+                  'Tip: Allow Nearby Devices permission; Android 11 and below also require Location.',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          if (openSettings != null &&
+              (controller.bluetoothPermissionDenied ||
+                  _isAndroid ||
+                  _isWindows))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF0369A1),
+                  side: const BorderSide(color: Color(0xFFBAE6FD)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () => openSettings(),
+                icon: const Icon(Icons.settings_outlined, size: 17),
+                label: Text(
+                  _isWindows
+                      ? text('打开系统蓝牙设置', 'Open Bluetooth settings')
+                      : text('打开应用权限设置', 'Open app permissions'),
+                ),
+              ),
+            ),
+          for (final device in controller.devices)
+            Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: device.connected
+                    ? const Color(0xFFECFDF5)
+                    : const Color(0xFFF8FCFF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: device.connected
+                      ? const Color(0xFF6EE7B7)
+                      : const Color(0xFFE0F2FE),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.flight_rounded,
+                    size: 18,
+                    color: device.connected
+                        ? const Color(0xFF059669)
+                        : const Color(0xFF0284C7),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      device.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed:
+                        controller.busy ||
+                            (controller.connected != null && !device.connected)
+                        ? null
+                        : () => controller.invoke(
+                            device.connected ? 'disconnect' : 'connect',
+                            device.id,
+                          ),
+                    child: Text(
+                      device.connected
+                          ? text('断开', 'Disconnect')
+                          : text('连接', 'Connect'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _controlPanel(BuildContext context, {required bool tight}) {
+    final connected = controller.connected != null;
+    final colors = Theme.of(context).colorScheme;
+
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        if (showBluetooth) _bluetoothPanel(context, tight: tight),
+        _GlassCard(
+          icon: Icons.flight_rounded,
+          accent: const Color(0xFF0284C7),
+          heading: text('飞行状态', 'Flight View'),
+          compact: tight,
+          actions: [
+            if (controller.lastPhoto != null)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: text('查看最近拍照', 'View last photo'),
+                onPressed: () => _showPhotoPreviewDialog(controller.lastPhoto!),
+                icon: const Icon(
+                  Icons.photo_camera_rounded,
+                  size: 17,
+                  color: Color(0xFF0284C7),
+                ),
+              ),
+            ValueListenableBuilder<int>(
+              valueListenable: controller.telemetryTick,
+              builder: (context, _, _) {
+                final v = (controller.readings['voltage'] ?? 0).toDouble();
+                final lowV = connected && v > 0 && v < 3.55;
+                final pct = v > 0
+                    ? (((v - 3.3) / (4.15 - 3.3)) * 100).clamp(0, 100).round()
+                    : 0;
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: !connected && !controller.simulating
+                        ? const Color(0xFFF1F5F9)
+                        : lowV
+                        ? const Color(0xFFFFF1F2)
+                        : const Color(0xFFDCFCE7),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: !connected && !controller.simulating
+                          ? const Color(0xFFCBD5E1)
+                          : lowV
+                          ? const Color(0xFFFDA4AF)
+                          : const Color(0xFFBBF7D0),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        lowV
+                            ? Icons.battery_alert_rounded
+                            : Icons.bolt_rounded,
+                        size: 13,
+                        color: !connected && !controller.simulating
+                            ? const Color(0xFF64748B)
+                            : lowV
+                            ? const Color(0xFFE11D48)
+                            : const Color(0xFF15803D),
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        connected || controller.simulating
+                            ? '${v.toStringAsFixed(2)}V · $pct%'
+                            : '${v.toStringAsFixed(2)}V',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: !connected && !controller.simulating
+                              ? const Color(0xFF64748B)
+                              : lowV
+                              ? const Color(0xFFE11D48)
+                              : const Color(0xFF15803D),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ValueListenableBuilder<int>(
+                valueListenable: controller.telemetryTick,
+                builder: (context, _, _) {
+                  final lx = (controller.readings['opticalFlowX'] ?? 0)
+                      .toDouble();
+                  final ly = (controller.readings['opticalFlowY'] ?? 0)
+                      .toDouble();
+                  final lHeading = (controller.readings['gyroZ'] ?? 0)
+                      .toDouble();
+                  final lVoltage = (controller.readings['voltage'] ?? 0)
+                      .toDouble();
+                  final lAlt =
+                      (controller.readings['laserHeight'] ??
+                              controller.readings['pressureAltitude'] ??
+                              0)
+                          .toDouble();
+                  final lPitch = (controller.readings['simPitch'] ?? 0)
+                      .toDouble();
+                  final lRoll = (controller.readings['simRoll'] ?? 0)
+                      .toDouble();
+                  final lSpeed = (controller.readings['simSpeed'] ?? 0)
+                      .toDouble();
+                  final lLed = Color.fromARGB(
+                    255,
+                    (controller.readings['ledR'] ?? 14).toInt().clamp(0, 255),
+                    (controller.readings['ledG'] ?? 165).toInt().clamp(0, 255),
+                    (controller.readings['ledB'] ?? 233).toInt().clamp(0, 255),
+                  );
+                  return DroneTelemetryStage(
+                    connected: connected,
+                    executing: controller.executing,
+                    simulating: controller.simulating,
+                    deviceName: controller.connected,
+                    disconnectedLabel: text('未连接', 'Disconnected'),
+                    x: lx,
+                    y: ly,
+                    headingDeg: lHeading,
+                    altitude: lAlt,
+                    pitchDeg: lPitch,
+                    rollDeg: lRoll,
+                    speedMs: lSpeed,
+                    ledColor: lLed,
+                    trail: controller.flightTrail,
+                    activeCommand: controller.simCommand,
+                    timeScale: controller.simTimeScale,
+                    onTimeScaleChanged: controller.setSimTimeScale,
+                    scenePreset: controller.arenaPreset,
+                    onScenePresetChanged: controller.setArenaPreset,
+                    voltage: lVoltage,
+                    headingLabel: text('航向', 'Heading'),
+                    voltageLabel: text('电压', 'Batt'),
+                    compact: tight,
+                    zh: controller.zh,
+                    onExpand3D: _showFullScreen3DArena,
+                    onClearTrail: controller.clearTrail,
+                    onResetSim: controller.resetSimulation,
+                  );
+                },
+              ),
+              SizedBox(height: tight ? 8 : 10),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 13,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: controller.executing
+                            ? const Color(0xFF0284C7)
+                            : const Color(0xFF0EA5E9),
+                        disabledBackgroundColor: const Color(0xFFCBD5E1),
+                        foregroundColor: Colors.white,
+                        elevation: connected ? 2 : 0,
+                        shadowColor: const Color(
+                          0xFF0EA5E9,
+                        ).withValues(alpha: 0.4),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        padding: EdgeInsets.symmetric(
+                          vertical: tight ? 9 : 11,
+                        ),
+                      ),
+                      onPressed: connected ? _handleRunPressed : null,
+                      icon: Icon(
+                        controller.executing
+                            ? Icons.stop_rounded
+                            : Icons.play_arrow_rounded,
+                        size: tight ? 18 : 20,
+                      ),
+                      label: Text(
+                        controller.executing
+                            ? text('停止程序', 'Stop program')
+                            : text('开始运行', 'Run program'),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: tight ? 12.5 : 13.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 9,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: connected
+                            ? const Color(0xFFEF4444)
+                            : Colors.white.withValues(alpha: 0.7),
+                        foregroundColor: connected
+                            ? Colors.white
+                            : const Color(0xFF94A3B8),
+                        side: BorderSide(
+                          color: connected
+                              ? const Color(0xFFEF4444)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        padding: EdgeInsets.symmetric(
+                          vertical: tight ? 9 : 11,
+                        ),
+                      ),
+                      onPressed: connected
+                          ? () => controller.invoke('emergencyStop')
+                          : null,
+                      icon: Icon(
+                        Icons.stop_circle_outlined,
+                        size: tight ? 16 : 18,
+                      ),
+                      label: Text(
+                        tight
+                            ? text('急停', 'E-Stop')
+                            : text('急停', 'Emergency stop'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: tight ? 12.5 : 13.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (!connected) ...[
+                const SizedBox(height: 7),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 13,
+                      child: FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: controller.simulating
+                              ? const Color(0xFFFEF3C7)
+                              : const Color(0xFFE0F2FE),
+                          foregroundColor: controller.simulating
+                              ? const Color(0xFFB45309)
+                              : const Color(0xFF0369A1),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(
+                              color: controller.simulating
+                                  ? const Color(0xFFFCD34D)
+                                  : const Color(0xFFBAE6FD),
+                            ),
+                          ),
+                          padding: EdgeInsets.symmetric(
+                            vertical: tight ? 8 : 10,
+                          ),
+                        ),
+                        onPressed: controller.ready
+                            ? () => controller.invoke('simulate')
+                            : null,
+                        icon: Icon(
+                          controller.simulating
+                              ? Icons.stop_rounded
+                              : Icons.flight_takeoff_rounded,
+                          size: 17,
+                        ),
+                        label: Text(
+                          controller.simulating
+                              ? text('停止模拟', 'Stop Sim')
+                              : tight
+                              ? text('3D 模拟试飞', 'Simulate')
+                              : text('模拟试飞（无需连接真机）', 'Simulate Flight'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: tight ? 11.5 : 12.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 6,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF0369A1),
+                          backgroundColor: Colors.white.withValues(alpha: 0.88),
+                          side: const BorderSide(color: Color(0xFFBAE6FD)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: tight ? 8 : 10,
+                          ),
+                        ),
+                        onPressed: controller.ready
+                            ? controller.resetSimulation
+                            : null,
+                        icon: const Icon(Icons.home_rounded, size: 17),
+                        label: Text(
+                          text('归位', 'Reset'),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: tight ? 11.5 : 12.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (controller.simulating || controller.executing) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF0369A1),
+                          backgroundColor: Colors.white.withValues(alpha: 0.9),
+                          side: const BorderSide(color: Color(0xFFBAE6FD)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          padding: EdgeInsets.symmetric(
+                            vertical: tight ? 6 : 8,
+                          ),
+                        ),
+                        onPressed: controller.togglePause,
+                        icon: Icon(
+                          controller.paused
+                              ? Icons.play_arrow_rounded
+                              : Icons.pause_rounded,
+                          size: 16,
+                        ),
+                        label: Text(
+                          controller.paused
+                              ? text('继续执行', 'Resume')
+                              : text('暂停', 'Pause'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF0369A1),
+                          backgroundColor: Colors.white.withValues(alpha: 0.9),
+                          side: const BorderSide(color: Color(0xFFBAE6FD)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          padding: EdgeInsets.symmetric(
+                            vertical: tight ? 6 : 8,
+                          ),
+                        ),
+                        onPressed: controller.stepDebug,
+                        icon: const Icon(Icons.skip_next_rounded, size: 16),
+                        label: Text(
+                          text('单步执行', 'Step'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (controller.lastFlightSummary != null) ...[
+                const SizedBox(height: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFA7F3D0)),
+                  ),
+                  child: Text(
+                    controller.lastFlightSummary!.formatBrief(
+                      zh: controller.zh,
+                    ),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF047857),
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+              if (controller.activeKeys.isNotEmpty) ...[
+                const SizedBox(height: 7),
+                _VirtualKeyBar(
+                  zh: controller.zh,
+                  highlightedKeys: controller.activeKeys,
+                  onKeyTap: (k) {
+                    if (controller.ready) controller.invoke('keyPress', k);
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+        _GlassCard(
+          icon: Icons.sensors_rounded,
+          accent: const Color(0xFF0891B2),
+          heading: text('实时传感器', 'Live Sensors'),
+          compact: tight,
+          actions: [
+            Text(
+              text('实时', 'Live'),
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0284C7),
+              ),
+            ),
+          ],
+          body: ValueListenableBuilder<int>(
+            valueListenable: controller.telemetryTick,
+            builder: (context, _, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (controller.variables.isNotEmpty) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0F9FF),
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: const Color(0xFFCFE8F8)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          text('变量监视', 'Variables'),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0369A1),
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 5,
+                          children: [
+                            for (final v in controller.variables)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: const Color(0xFFBAE6FD),
+                                  ),
+                                ),
+                                child: Text(
+                                  '${v.name} = ${v.value.isEmpty ? '—' : v.value}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F2942),
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (controller.sensors.isEmpty)
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: tight ? 10 : 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FCFF),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFE0F2FE)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.drag_indicator_rounded,
+                          size: 17,
+                          color: Color(0xFF0EA5E9),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            text(
+                              '将传感器积木拖到编程区即可显示实时数据。',
+                              'Drag a sensor block into the workspace.',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Column(
+                    children: [
+                      for (final sensor in controller.sensors)
+                        SensorMetricTile(
+                          sensorKey: sensor.key,
+                          name: sensor.name,
+                          value: sensor.value,
+                          unit: sensor.unit,
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+        _GlassCard(
+          icon: Icons.terminal_rounded,
+          accent: const Color(0xFF0D9488),
+          heading: text('运行日志', 'Console'),
+          compact: tight,
+          actions: [
+            if (controller.blockCount > 0)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Text(
+                  '${controller.blockCount} ${text('块积木', 'blocks')}',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+              ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              isSelected: controller.filterLogs,
+              tooltip: text('过滤字节数据', 'Filter byte data'),
+              onPressed: controller.toggleLogFilter,
+              icon: const Icon(Icons.filter_list_off_rounded, size: 17),
+              selectedIcon: const Icon(
+                Icons.filter_list_rounded,
+                size: 17,
+                color: Color(0xFF0284C7),
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: text('清空日志', 'Clear logs'),
+              onPressed: controller.clearLogs,
+              icon: const Icon(Icons.delete_outline_rounded, size: 17),
+            ),
+          ],
+          body: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF4FAFE),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFD8ECFA)),
+            ),
+            child: controller.logs.isEmpty
+                ? Text(
+                    text('暂无运行日志', 'No log entries'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  )
+                : SizedBox(
+                    height: tight ? 110 : 148,
+                    child: ListView(
+                      reverse: true,
+                      children: [
+                        for (final log in controller.logs.toList().reversed)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 5),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  margin: const EdgeInsets.only(
+                                    top: 5,
+                                    right: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: switch (log.type) {
+                                      'error' => colors.error,
+                                      'success' => const Color(0xFF10B981),
+                                      'warning' => const Color(0xFFF59E0B),
+                                      _ => const Color(0xFF0EA5E9),
+                                    },
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    log.message,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      height: 1.4,
+                                      color: log.type == 'error'
+                                          ? colors.error
+                                          : const Color(0xFF1E293B),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenSize = MediaQuery.sizeOf(context);
+    final isImmersiveLandscape =
+        _isAndroid && screenSize.width > screenSize.height;
+    final suggestLandscape =
+        _suggestedOrientation == DeviceOrientation.landscapeLeft ||
+        _suggestedOrientation == DeviceOrientation.landscapeRight;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBackPressed();
+      },
+      child: _SkyBackdrop(
+        child: Scaffold(
+          resizeToAvoidBottomInset: false,
+          backgroundColor: Colors.transparent,
+          body: SafeArea(
+            top: !isImmersiveLandscape,
+            bottom: !isImmersiveLandscape,
+            child: Stack(
+              children: [
+                LayoutBuilder(
+                  builder: (context, viewport) {
+                    final isLandscape = viewport.maxWidth > viewport.maxHeight;
+                    final isWideDesktop =
+                        viewport.maxWidth >= 960 && viewport.maxHeight >= 540;
+                    final compactLandscape = isLandscape && !isWideDesktop;
+                    final compactPortrait =
+                        !isLandscape && viewport.maxWidth < 850;
+                    final tight = compactLandscape || compactPortrait;
+
+                    return Column(
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          child: _toolbar(
+                            context,
+                            compact: compactPortrait,
+                            compactLandscape: compactLandscape,
+                          ),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              tight ? 8 : 12,
+                              tight ? 6 : 10,
+                              tight ? 8 : 12,
+                              tight ? 6 : 12,
+                            ),
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final panelVisible = !tight || showCompactPanel;
+                                final handleThickness =
+                                    compactPortrait ? 14.0 : (tight ? 12.0 : 14.0);
+                                final defaultSidePanelWidth = compactLandscape
+                                    ? (constraints.maxWidth * 0.35).clamp(
+                                        252.0,
+                                        308.0,
+                                      )
+                                    : 344.0;
+                                final minSideW = compactLandscape ? 210.0 : 250.0;
+                                final maxSideW = math.max(
+                                  minSideW,
+                                  math.min(
+                                    constraints.maxWidth * 0.64,
+                                    constraints.maxWidth -
+                                        handleThickness -
+                                        (compactLandscape ? 220.0 : 340.0),
+                                  ),
+                                );
+                                final sidePanelWidth =
+                                    (_customSidePanelWidth ??
+                                            defaultSidePanelWidth)
+                                        .clamp(minSideW, maxSideW);
+
+                                final defaultPortraitHeight =
+                                    (constraints.maxHeight *
+                                            (showBluetooth ? .54 : .40))
+                                        .clamp(130.0, 360.0)
+                                        .clamp(0.0, constraints.maxHeight * .65);
+                                final minPortH = 120.0;
+                                final maxPortH = math.max(
+                                  minPortH,
+                                  math.min(
+                                    constraints.maxHeight * 0.72,
+                                    constraints.maxHeight -
+                                        handleThickness -
+                                        150.0,
+                                  ),
+                                );
+                                final portraitHeight =
+                                    (_customPortraitPanelHeight ??
+                                            defaultPortraitHeight)
+                                        .clamp(minPortH, maxPortH);
+
+                                return Flex(
+                                  direction: compactPortrait
+                                      ? Axis.vertical
+                                      : Axis.horizontal,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(
+                                      flex: 1,
+                                      child: _GlassSurface(
+                                        borderRadius: tight ? 10 : 12,
+                                        padding: EdgeInsets.zero,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            tight ? 9 : 11,
+                                          ),
+                                          child: Container(
+                                            color: Colors.white,
+                                            child: controller.failure == null
+                                                ? KeyedSubtree(
+                                                    key: ValueKey(
+                                                      _editorReloadKey,
+                                                    ),
+                                                    child: widget.editorBuilder(
+                                                      controller,
+                                                    ),
+                                                  )
+                                                : Center(
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            20,
+                                                          ),
+                                                      child: ConstrainedBox(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                              maxWidth: 460,
+                                                            ),
+                                                        child: Column(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                              Icons
+                                                                  .error_outline,
+                                                              size: 36,
+                                                              color: Theme.of(
+                                                                context,
+                                                              ).colorScheme.error,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 12,
+                                                            ),
+                                                            SelectableText(
+                                                              controller
+                                                                  .failure!,
+                                                              textAlign:
+                                                                  TextAlign
+                                                                      .center,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 14,
+                                                            ),
+                                                            FilledButton.tonalIcon(
+                                                              onPressed: () {
+                                                                setState(() {
+                                                                  _editorReloadKey++;
+                                                                });
+                                                                controller
+                                                                    .clearFailure();
+                                                              },
+                                                              icon: const Icon(
+                                                                Icons.refresh,
+                                                              ),
+                                                              label: Text(
+                                                                text(
+                                                                  '重试加载',
+                                                                  'Retry',
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    if (panelVisible) ...[
+                                      _SplitResizeHandle(
+                                        key: const ValueKey('workspace-splitter'),
+                                        axis: compactPortrait
+                                            ? Axis.vertical
+                                            : Axis.horizontal,
+                                        thickness: handleThickness,
+                                        tooltip: text(
+                                          '拖动调整模块大小（双击恢复默认）',
+                                          'Drag to resize panels (double-tap to reset)',
+                                        ),
+                                        onDragStart: () {
+                                          if (!_draggingSplitter) {
+                                            _draggingSplitter = true;
+                                            controller.pushModalOverlay();
+                                          }
+                                        },
+                                        onDragUpdate: (delta) {
+                                          setState(() {
+                                            if (compactPortrait) {
+                                              _customPortraitPanelHeight =
+                                                  (portraitHeight - delta)
+                                                      .clamp(minPortH, maxPortH);
+                                            } else {
+                                              _customSidePanelWidth =
+                                                  (sidePanelWidth - delta)
+                                                      .clamp(minSideW, maxSideW);
+                                            }
+                                          });
+                                        },
+                                        onDragEnd: () {
+                                          if (_draggingSplitter) {
+                                            _draggingSplitter = false;
+                                            controller.popModalOverlay();
+                                          }
+                                        },
+                                        onDoubleTap: () {
+                                          setState(() {
+                                            if (compactPortrait) {
+                                              _customPortraitPanelHeight = null;
+                                            } else {
+                                              _customSidePanelWidth = null;
+                                            }
+                                          });
+                                        },
+                                      ),
+                                      SizedBox(
+                                        width: compactPortrait
+                                            ? null
+                                            : sidePanelWidth,
+                                        height: compactPortrait
+                                            ? portraitHeight
+                                            : null,
+                                        child: _controlPanel(
+                                          context,
+                                          tight: tight,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                Positioned(
+                  left: 14,
+                  bottom: 16,
+                  child: IgnorePointer(
+                    ignoring: _suggestedOrientation == null,
+                    child: AnimatedOpacity(
+                      opacity: _suggestedOrientation == null ? 0.0 : 1.0,
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOut,
+                      child: AnimatedScale(
+                        scale: _suggestedOrientation == null ? 0.8 : 1.0,
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        child: _RotateSuggestionButton(
+                          toLandscape: suggestLandscape,
+                          tooltip: suggestLandscape
+                              ? text('切换为横屏', 'Switch to landscape')
+                              : text('切换为竖屏', 'Switch to portrait'),
+                          onTap: _applySuggestedOrientation,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Draggable split-pane divider between Blockly workspace and control panel.
+/// Supports horizontal drag (desktop/landscape), vertical drag (portrait),
+/// hover feedback, and double-tap to restore the default split proportion.
+class _SplitResizeHandle extends StatefulWidget {
+  const _SplitResizeHandle({
+    super.key,
+    required this.axis,
+    required this.thickness,
+    required this.tooltip,
+    required this.onDragStart,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+    required this.onDoubleTap,
+  });
+
+  final Axis axis;
+  final double thickness;
+  final String tooltip;
+  final VoidCallback onDragStart;
+  final ValueChanged<double> onDragUpdate;
+  final VoidCallback onDragEnd;
+  final VoidCallback onDoubleTap;
+
+  @override
+  State<_SplitResizeHandle> createState() => _SplitResizeHandleState();
+}
+
+class _SplitResizeHandleState extends State<_SplitResizeHandle> {
+  bool _hovered = false;
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isHorizontalSplit = widget.axis == Axis.horizontal;
+    final active = _hovered || _dragging;
+    final pillW = isHorizontalSplit ? (active ? 4.5 : 3.5) : (active ? 54.0 : 40.0);
+    final pillH = isHorizontalSplit ? (active ? 54.0 : 38.0) : (active ? 4.5 : 3.5);
+
+    return Tooltip(
+      message: widget.tooltip,
+      waitDuration: const Duration(milliseconds: 600),
+      child: MouseRegion(
+        cursor: isHorizontalSplit
+            ? SystemMouseCursors.resizeColumn
+            : SystemMouseCursors.resizeRow,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onDoubleTap: widget.onDoubleTap,
+          onHorizontalDragStart: isHorizontalSplit
+              ? (_) {
+                  setState(() => _dragging = true);
+                  widget.onDragStart();
+                }
+              : null,
+          onHorizontalDragUpdate: isHorizontalSplit
+              ? (details) => widget.onDragUpdate(details.delta.dx)
+              : null,
+          onHorizontalDragEnd: isHorizontalSplit
+              ? (_) {
+                  setState(() => _dragging = false);
+                  widget.onDragEnd();
+                }
+              : null,
+          onHorizontalDragCancel: isHorizontalSplit
+              ? () {
+                  setState(() => _dragging = false);
+                  widget.onDragEnd();
+                }
+              : null,
+          onVerticalDragStart: !isHorizontalSplit
+              ? (_) {
+                  setState(() => _dragging = true);
+                  widget.onDragStart();
+                }
+              : null,
+          onVerticalDragUpdate: !isHorizontalSplit
+              ? (details) => widget.onDragUpdate(details.delta.dy)
+              : null,
+          onVerticalDragEnd: !isHorizontalSplit
+              ? (_) {
+                  setState(() => _dragging = false);
+                  widget.onDragEnd();
+                }
+              : null,
+          onVerticalDragCancel: !isHorizontalSplit
+              ? () {
+                  setState(() => _dragging = false);
+                  widget.onDragEnd();
+                }
+              : null,
+          child: SizedBox(
+            width: isHorizontalSplit ? widget.thickness : double.infinity,
+            height: isHorizontalSplit ? double.infinity : widget.thickness,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOut,
+                width: pillW,
+                height: pillH,
+                decoration: BoxDecoration(
+                  color: _dragging
+                      ? const Color(0xFF0284C7)
+                      : _hovered
+                      ? const Color(0xFF0EA5E9)
+                      : const Color(0xFF7DD3FC).withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                            color: const Color(0xFF0EA5E9).withValues(alpha: 0.35),
+                            blurRadius: 6,
+                          ),
+                        ]
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom-left floating rotation suggestion button driven by Android's
+/// accelerometer sensor (matches native Android rotation button UX).
+class _RotateSuggestionButton extends StatelessWidget {
+  const _RotateSuggestionButton({
+    required this.toLandscape,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final bool toLandscape;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: const Color(0xEB0E1116),
+        shape: const CircleBorder(
+          side: BorderSide(color: Color(0x28FFFFFF), width: 1),
+        ),
+        elevation: 6,
+        shadowColor: const Color(0x55000000),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 46,
+            height: 46,
+            child: Center(
+              child: CustomPaint(
+                size: const Size.square(26),
+                painter: _RotatePhoneIconPainter(toLandscape: toLandscape),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RotatePhoneIconPainter extends CustomPainter {
+  const _RotatePhoneIconPainter({required this.toLandscape});
+
+  final bool toLandscape;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final stroke = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Center phone outline (landscape or portrait matching target orientation)
+    final w = toLandscape ? 14.0 : 8.5;
+    final h = toLandscape ? 8.5 : 14.0;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, cy), width: w, height: h),
+        const Radius.circular(2.2),
+      ),
+      stroke,
+    );
+
+    // Top curved rotation arrow (sweeping clockwise left -> right)
+    final arcRect = Rect.fromCircle(center: Offset(cx, cy), radius: 10.2);
+    const topStart = -math.pi * 0.74;
+    const topSweep = math.pi * 0.48;
+    canvas.drawArc(arcRect, topStart, topSweep, false, stroke);
+    _drawArrowHead(canvas, cx, cy, 10.2, topStart + topSweep, true, stroke);
+
+    // Bottom curved rotation arrow (sweeping clockwise right -> left)
+    const botStart = math.pi * 0.26;
+    const botSweep = math.pi * 0.48;
+    canvas.drawArc(arcRect, botStart, botSweep, false, stroke);
+    _drawArrowHead(canvas, cx, cy, 10.2, botStart + botSweep, true, stroke);
+  }
+
+  void _drawArrowHead(
+    Canvas canvas,
+    double cx,
+    double cy,
+    double r,
+    double endAngle,
+    bool clockwise,
+    Paint stroke,
+  ) {
+    final tip = Offset(cx + r * math.cos(endAngle), cy + r * math.sin(endAngle));
+    final tangent = endAngle + (clockwise ? math.pi / 2 : -math.pi / 2);
+    const headLen = 3.2;
+    const spread = 0.62;
+    final p1 = Offset(
+      tip.dx - headLen * math.cos(tangent - spread),
+      tip.dy - headLen * math.sin(tangent - spread),
+    );
+    final p2 = Offset(
+      tip.dx - headLen * math.cos(tangent + spread),
+      tip.dy - headLen * math.sin(tangent + spread),
+    );
+    canvas.drawLine(tip, p1, stroke);
+    canvas.drawLine(tip, p2, stroke);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RotatePhoneIconPainter oldDelegate) =>
+      oldDelegate.toLandscape != toLandscape;
+}
+
+class _FileToolButton extends StatelessWidget {
+  const _FileToolButton({
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.compact,
+    required this.onPressed,
+    this.highlighted = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final bool compact;
+  final bool highlighted;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    if (compact) {
+      return IconButton(
+        visualDensity: VisualDensity.compact,
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        padding: const EdgeInsets.all(4),
+        onPressed: onPressed,
+        tooltip: tooltip,
+        icon: Icon(
+          icon,
+          size: 17.5,
+          color: enabled ? const Color(0xFF0F2942) : const Color(0xFF94A3B8),
+        ),
+      );
+    }
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: highlighted ? Colors.white : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        elevation: highlighted ? 0.5 : 0,
+        shadowColor: const Color(0xFF0E74B8).withValues(alpha: 0.12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 16,
+                  color: !enabled
+                      ? const Color(0xFF94A3B8)
+                      : highlighted
+                      ? const Color(0xFF0284C7)
+                      : const Color(0xFF334155),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: !enabled
+                        ? const Color(0xFF94A3B8)
+                        : highlighted
+                        ? const Color(0xFF0284C7)
+                        : const Color(0xFF334155),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Luminous sky-blue workspace backdrop.
+class _SkyBackdrop extends StatelessWidget {
+  const _SkyBackdrop({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              stops: [0.0, 0.36, 0.68, 1.0],
+              colors: [
+                Color(0xFF8ED0FC),
+                Color(0xFFBCE5FF),
+                Color(0xFFDDF4FF),
+                Color(0xFFCBF6EE),
+              ],
+            ),
+          ),
+        ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(-0.76, -0.74),
+              radius: 0.78,
+              colors: [Color(0x9EFFFFFF), Color(0x00FFFFFF)],
+            ),
+          ),
+        ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0.75, 0.80),
+              radius: 0.82,
+              colors: [Color(0x9099F6E4), Color(0x0099F6E4)],
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+class _GlassSurface extends StatelessWidget {
+  const _GlassSurface({
+    required this.child,
+    this.borderRadius = 16,
+    this.padding = const EdgeInsets.all(12),
+  });
+
+  final Widget child;
+  final double borderRadius;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(borderRadius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.88),
+            const Color(0xFFF4FAFF).withValues(alpha: 0.82),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.96),
+          width: 1.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0E74B8).withValues(alpha: 0.10),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Padding(padding: padding, child: child),
+    );
+  }
+}
+
+class _GlassCard extends StatelessWidget {
+  const _GlassCard({
+    required this.icon,
+    required this.accent,
+    required this.heading,
+    required this.body,
+    this.actions = const [],
+    this.compact = false,
+  });
+
+  final IconData icon;
+  final Color accent;
+  final String heading;
+  final Widget body;
+  final List<Widget> actions;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: compact ? 8 : 11),
+    child: _GlassSurface(
+      borderRadius: compact ? 13 : 16,
+      padding: EdgeInsets.all(compact ? 10 : 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: compact ? 22 : 24,
+                height: compact ? 22 : 24,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Icon(icon, size: compact ? 13.5 : 15, color: accent),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  heading,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontSize: compact ? 13 : 14,
+                  ),
+                ),
+              ),
+              ...actions,
+            ],
+          ),
+          SizedBox(height: compact ? 7 : 9),
+          body,
+        ],
+      ),
+    ),
+  );
+}
+
+class _TelemetryChip extends StatelessWidget {
+  const _TelemetryChip(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFD6ECFA)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF0F2942),
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Touch-friendly virtual key bar for mobile/tablet users triggering Blockly
+/// "when key pressed" stacks (Space, Arrows, A, B, C).
+class _VirtualKeyBar extends StatelessWidget {
+  const _VirtualKeyBar({
+    required this.zh,
+    required this.highlightedKeys,
+    required this.onKeyTap,
+  });
+
+  final bool zh;
+  final List<String> highlightedKeys;
+  final ValueChanged<String> onKeyTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final keys = [
+      (' ', zh ? '空格' : 'Space'),
+      ('ArrowUp', '↑'),
+      ('ArrowDown', '↓'),
+      ('ArrowLeft', '←'),
+      ('ArrowRight', '→'),
+      ('a', 'A'),
+      ('b', 'B'),
+      ('c', 'C'),
+    ];
+    final activeSet = highlightedKeys.toSet();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0F9FF),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFBAE6FD)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            const Icon(
+              Icons.keyboard_alt_outlined,
+              size: 15,
+              color: Color(0xFF0284C7),
+            ),
+            const SizedBox(width: 6),
+            for (final (code, label) in keys)
+              Padding(
+                padding: const EdgeInsets.only(right: 5),
+                child: Material(
+                  color: activeSet.contains(code)
+                      ? const Color(0xFF0EA5E9)
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(7),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(7),
+                    onTap: () => onKeyTap(code),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(
+                          color: activeSet.contains(code)
+                              ? const Color(0xFF0284C7)
+                              : const Color(0xFFCFE8F8),
+                        ),
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: activeSet.contains(code)
+                              ? Colors.white
+                              : const Color(0xFF0F2942),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

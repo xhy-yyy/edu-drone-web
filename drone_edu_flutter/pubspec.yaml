@@ -1,0 +1,34 @@
+name: drone_edu_flutter
+description: Blockly programming workspace for the EDU drone.
+publish_to: none
+version: 1.1.0+2
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  bluetooth_low_energy: ^6.2.1
+  file_picker: ^13.4.1
+  flutter:
+    sdk: flutter
+  flutter_inappwebview: ^6.1.5
+  material_ui: ^1.11.1
+  web: ^1.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+# Local platform patches for AGP 9 (Android) and WebView2 click/flicker (Windows).
+dependency_overrides:
+  flutter_inappwebview_android:
+    path: third_party/flutter_inappwebview_android
+  flutter_inappwebview_windows:
+    path: third_party/flutter_inappwebview_windows
+
+flutter:
+  uses-material-design: true
+  assets:
+    - web/editor/
+    - web/editor/media/

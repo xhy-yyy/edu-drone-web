@@ -1,0 +1,634 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "FreeRTOS.h"
+
+#include "polygon.hpp"
+#include "ControlSystem.hpp"
+#include "pzstudio_unpack.hpp"
+#include "Modes.hpp"
+#include "MeasurementSystem.hpp"
+#include "ControlSystem.hpp"
+#include "Sensors.hpp"
+#include "Commulink.hpp"
+#include "Parameters.hpp"
+
+#include "drv_Uart5.hpp"
+#include "drv_Uart7.hpp"
+#include "drv_Uart8.hpp"
+#include "drv_PWMOut.hpp"
+#include "drv_IRServo.hpp"
+
+extern OPEMMVMODE openmvmode;
+extern OPEMMVMODE sub_openmvmode;
+extern _Jpg Jpg;
+extern _LineLAB LineLAB;
+extern bool LineLABSetFlag;
+extern bool LineLABSetFlag_Sub;
+extern float atage_id;
+extern float atage_id_sub;
+extern int blob_count;
+extern int blob_count_sub;
+static int current_position_z = 0;
+
+PZStudioPack AckPack = {		
+	.head1 = PZStudioPack_Head1,
+	.head2 = PZStudioPack_Head2,
+	.cmd = 0,
+	.data = {0},
+	.sum = 0
+};
+
+PZStudioHeartBasePack HeartBaseAckPack = {
+	.head1 = PZStudioPack_Head1,
+	.head2 = PZStudioPack_Head2,
+	.cmd = PZStudio_HeartBase,
+	.data = {0},
+	.sum = 0
+};
+
+#define PIC_PackSize		(128)
+typedef struct __attribute__((packed)) {
+	uint8_t head1;
+	uint8_t head2;
+	uint8_t cmd;
+	uint8_t	count;
+	uint16_t lenth;
+//	uint8_t data[PIC_PackSize];
+	uint16_t sum;
+	uint8_t end;
+}PZStudioPICPack;
+
+static void PZStudio_SendPIC(uint8_t *buff, uint8_t count, uint32_t lenth) {
+	PZStudioPICPack pic;
+	uint16_t sum = 0;
+	
+	pic.head1 = PZStudioPack_Head1;
+	pic.head2 = PZStudioPack_Head2;
+	pic.cmd = PZStudio_Picture;
+	pic.count = count;
+	pic.lenth = lenth;
+	pic.sum = PZStudioPack_End;
+	
+	//计算校验和
+	uint8_t *pic_buff = (uint8_t *)&pic.cmd;
+	uint8_t *jpg_buff = buff + (count * PIC_PackSize);
+	for(int i = 0; i < 4; i++) {
+		sum += pic_buff[i];
+	}
+	for(int i = 0; i < lenth; i++) {
+		sum += jpg_buff[i];
+	}
+	pic.sum = sum;
+	
+	//发送数据
+	Write_Uart7((uint8_t*)&pic, 6, -1, -1);
+	Write_Uart7(buff + (count * PIC_PackSize), lenth, -1, -1);
+	Write_Uart7((uint8_t*)&(pic.sum), 3, -1, -1);
+}
+
+void PZStudio_AckFindAtage(uint8_t data) {
+	AckPack.cmd = (uint8_t)PZStudio_FindAtage;	
+	AckPack.data[0] = data;
+	Write_Uart7((uint8_t*)&AckPack, sizeof(AckPack), -1, -1);
+}
+
+void PZStudio_Ack(PZStudioCMD cmd, uint8_t data) 
+{
+	if(cmd != PZStudio_HeartBase) 
+	{
+		AckPack.cmd = (uint8_t)cmd;	
+		
+		uint8_t sum = 0;
+		AckPack.data[0] = data;
+		uint8_t *data = (uint8_t *)&AckPack.cmd;
+		for(uint8_t i = 0; i < 13; i++)
+			sum += data[i];
+		AckPack.sum = sum;
+		
+		Write_Uart7((uint8_t*)&AckPack, sizeof(AckPack), -1, -1);
+	} 
+	else 
+	{
+		//获取电压
+		float mainBatVoltBeforeTakeOff = 0;
+		float mainBatVolt = 0;
+		getCurrentBatteryTotalVoltRawFilted(&mainBatVolt);
+		HeartBaseAckPack.data[0] = mainBatVolt;		//电池电压
+		
+		Position_Sensor spl06_sensor;
+		if( GetPositionSensor( internal_baro_sensor_index, &spl06_sensor )) {
+			if(spl06_sensor.data.available){
+				HeartBaseAckPack.data[1] = spl06_sensor.data.position.z;		//气压高度
+			}
+		}
+		
+		Position_Sensor OpticalFlow_vel;
+		GetPositionSensor( default_optical_flow_index, &OpticalFlow_vel );
+		if(OpticalFlow_vel.data.available) {
+			HeartBaseAckPack.data[2] = OpticalFlow_vel.data.velocity.x;		//光流x
+			HeartBaseAckPack.data[3] = OpticalFlow_vel.data.velocity.y;		//光流y
+		}
+		
+		Position_Sensor OpticalFlowLaser_sensor;
+		GetPositionSensor( 15, &OpticalFlowLaser_sensor );
+		if(OpticalFlowLaser_sensor.data.available) {
+			HeartBaseAckPack.data[4] = OpticalFlowLaser_sensor.data.position.z;		//定高激光
+		}
+		
+		Position_Sensor ultrasonic_sensor;
+		GetPositionSensor( 14, &ultrasonic_sensor );
+	//	if(ultrasonic_sensor.data.available) {
+			HeartBaseAckPack.data[5] = ultrasonic_sensor.data.position.z;		//避障激光
+	//	}
+		
+		IMU_Sensor sensor;
+		GetAccelerometer( get_current_use_IMUAccelerometer(), &sensor );
+		HeartBaseAckPack.data[6] = sensor.data.x;		//加速度x
+		HeartBaseAckPack.data[7] = sensor.data.y;		//加速度y
+		HeartBaseAckPack.data[8] = sensor.data.z;		//加速度z
+		
+		GetAccelerometer( get_current_use_IMUGyroscope(), &sensor );
+		HeartBaseAckPack.data[9] = sensor.data.x;		//陀螺仪x
+		HeartBaseAckPack.data[10] = sensor.data.y;		//陀螺仪y
+		HeartBaseAckPack.data[11] = sensor.data.z;		//陀螺仪z
+		
+		if(openmvmode != atage_mode)
+			HeartBaseAckPack.data[12] = -1;		//二维码ID
+		else 
+			HeartBaseAckPack.data[12] = atage_id;		//二维码ID
+		
+		ModeFuncCfg MFunc_cfg;
+		ReadParamGroup( "MFunc", (uint64_t*)&MFunc_cfg, 0 );	
+		
+		HeartBaseAckPack.data[13] = MFunc_cfg.openmv_offset_x_100[0];
+		HeartBaseAckPack.data[14] = MFunc_cfg.openmv_offset_y_100[0];
+		
+		//前MV
+		if(sub_openmvmode == atage_mode)
+			HeartBaseAckPack.data[15] = atage_id_sub;
+		else if(sub_openmvmode == blob_mode)
+			HeartBaseAckPack.data[15] = blob_count_sub;
+		else 
+			HeartBaseAckPack.data[15] = -1;
+		
+		HeartBaseAckPack.data[16] = blob_count;
+		
+		uint8_t sum = 0;
+		uint8_t *data = (uint8_t *)&HeartBaseAckPack.cmd;
+		for(uint8_t i = 0; i < 69; i++)
+			sum += data[i];
+		HeartBaseAckPack.sum = sum;
+		
+		Write_Uart7((uint8_t*)&HeartBaseAckPack, sizeof(HeartBaseAckPack), -1, -1);
+	}
+}
+
+/* 响应指令请用 ser_pro_task.hpp文件里面的Pz_Studio_ACK函数
+   将需要发送的内容和长度直接传到参数即可
+*/
+/* data0 是帧头，即0XAA*/
+
+static uint16_t flyspeed = 30;
+	
+uint32_t pic_packnum = 0;
+uint32_t pic_packcount = 0;
+uint32_t pic_packremain = 0;
+static TIME pictureWaitAckTime;
+
+void PZStudio_unpack(uint8_t *data, int len) {
+	PZStudioPack *pack = (PZStudioPack *)data;
+//	if(pack->cmd != PZStudio_HeartBase)
+//		Write_Uart5(data, len, -1, -1);
+	if((pack->head1 == PZStudioPack_Head1) && (pack->head2 == PZStudioPack_Head2)) 
+	{
+		if(pack->cmd != PZStudio_PictureSend)
+			PZStudio_Ack((PZStudioCMD)pack->cmd, 0);
+		
+		switch(pack->cmd) 
+		{		//cmd处理
+			case PZStudio_HeartBase: {	//心跳包
+				PZStudio_Ack(PZStudio_HeartBase, 0);
+				break;
+			}
+			case PZStudio_Unlock: {		//无人机解锁怠速
+				openmvmode = atage_mode;
+				
+				ModeMsg msg;
+				msg.cmd = MAV_CMD_COMPONENT_ARM_DISARM;
+				msg.cmd_type = 4;
+				msg.params[0] = 1;
+				SendMsgToMode( msg, 1 );
+				break;
+			}
+			case PZStudio_Picture: {	//拍照保存到C盘	
+				openmvmode = picture_mode;
+				
+				uint32_t pic_over_count = 0;
+				do {	//等待接收Openmv照片数据 
+					os_delay(0.01);
+					pic_over_count ++;
+					
+					if(pic_over_count >= 800)
+					{
+						pic_over_count = 0;
+						//LineLABSetFlag = true;
+						
+						//拍照失败
+						PZStudioPack tempack;
+						tempack.head1 = PZStudioPack_Head1;
+						tempack.head2 = PZStudioPack_Head2;
+						tempack.data[0] = 0xff;
+						tempack.sum = PZStudioPack_End;
+						tempack.cmd = (uint8_t)PZStudio_PictureSend;	
+						Write_Uart7((uint8_t*)&tempack, sizeof(tempack), -1, -1);
+						return ;
+					}
+				} while(Jpg.ready_flag != true);
+				
+				pic_packcount = 0;
+				pic_packnum = (uint32_t)Jpg.size / PIC_PackSize;
+				pic_packremain = (uint32_t)Jpg.size % PIC_PackSize;
+				
+				//发送第一个包
+				pictureWaitAckTime = TIME::now();
+				if(pic_packcount != pic_packnum) {
+					PZStudio_SendPIC(Jpg.buff, pic_packcount, PIC_PackSize);
+				}
+				else {
+					PZStudio_SendPIC(Jpg.buff, pic_packcount, pic_packremain);
+				}
+				break;
+			}
+			case PZStudio_PictureSend: {	//收到图片数据确认
+				if(pack->data[0] == pic_packcount) {
+					pictureWaitAckTime = TIME::now();
+					
+					if(pack->data[1] == 0) {	//校验通过
+						pic_packcount++;
+						
+						if(pic_packcount <= pic_packnum - 1) {
+							PZStudio_SendPIC(Jpg.buff, pic_packcount, PIC_PackSize);
+						} else if (pic_packcount == pic_packnum) {
+							PZStudio_SendPIC(Jpg.buff, pic_packcount, pic_packremain);
+						} else {
+							PZStudio_Ack(PZStudio_PictureSend, 1);		//发送完成
+							Jpg.ready_flag = false;
+						}
+					} else {		//重发
+						if(pic_packcount <= pic_packnum - 1) {
+							PZStudio_SendPIC(Jpg.buff, pic_packcount, PIC_PackSize);
+						} else if (pic_packcount == pic_packnum) {
+							PZStudio_SendPIC(Jpg.buff, pic_packcount, pic_packremain);
+						}
+					}
+				}
+				break;
+			}
+			case PZStudio_FindLine: {	//向 前/后/左/右 循线飞行
+				openmvmode = line_mode;
+				uint8_t div = pack->data[3];
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 8;	
+				msg.params[0] = flyspeed;	
+				msg.params[1] = div;
+				SendMsgToMode( msg, 1 );
+				
+				PZStudio_Ack(PZStudio_FindLine, 1);
+				break;
+			}
+			case PZStudio_StopFineLine: {	//停止巡线
+				openmvmode = atage_mode;
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 0;	
+				SendMsgToMode( msg, 1 );
+				PZStudio_Ack(PZStudio_StopFineLine, 1);
+				break;
+			}
+			case PZStudio_SetFindLineLAB: {	//设置巡线LAB阈值
+				int16_t Lmin = (pack->data[0] << 8) | pack->data[1];
+				int16_t Lmax = (pack->data[2] << 8) | pack->data[3];
+				int16_t Amin = (pack->data[4] << 8) | pack->data[5];
+				int16_t Amax = (pack->data[6] << 8) | pack->data[7];
+				int16_t Bmin = (pack->data[8] << 8) | pack->data[9];
+				int16_t Bmax = (pack->data[10] << 8) | pack->data[11];
+				
+				LineLAB.Lmax = Lmax;
+				LineLAB.Lmin = Lmin;
+				LineLAB.Amax = Amax;
+				LineLAB.Amin = Amin;
+				LineLAB.Bmax = Bmax;
+				LineLAB.Bmin = Bmin;
+				
+				LineLABSetFlag = true;
+				LineLABSetFlag_Sub = true;
+				PZStudio_Ack(PZStudio_SetFindLineLAB, 1);
+				break;
+			}
+			case PZStudio_FindAtage: {	//定点当前标签 高度--cm
+				openmvmode = atage_mode;
+				uint16_t height = (pack->data[0] << 8) | pack->data[1];
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 7;	
+				msg.params[0] = flyspeed;
+				msg.params[1] = height;
+				SendMsgToMode( msg, 1 );
+				break;
+			}
+			case PZStudio_ChangeMode: {	//切换下mv为--模式	常规:04/二维码:01/颜色定位:02/循线:03/特殊标志:05
+				if(pack->data[0] == 1) {
+					openmvmode = atage_mode;
+				} else if(pack->data[0] == 3) {
+					openmvmode = line_mode;
+				} else if(pack->data[0] == 6) {
+					openmvmode = blob_mode;
+				} else {
+					openmvmode = atage_mode;		//默认标签模式
+				} 
+				PZStudio_Ack(PZStudio_ChangeMode, 1);
+				break;
+			}
+			case PZStudio_ChangeMode_Sub: {	//切换前mv为--模式	常规:04/二维码:01/颜色定位:02/循线:03/特殊标志:05
+				if(pack->data[0] == 1) {
+					sub_openmvmode = atage_mode;
+				} else if(pack->data[0] == 2) {
+					sub_openmvmode = blob_mode;
+				} else {
+					sub_openmvmode = atage_mode;		//默认标签模式
+				} 
+				PZStudio_Ack(PZStudio_ChangeMode_Sub, 1);
+				break;
+			}
+			case PZStudio_TakeOff: {	//起飞--cm
+				uint16_t height = (pack->data[0] << 8) | pack->data[1];
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 1;		
+				msg.params[0] = (double)height / 100;
+				current_position_z = height;
+				SendMsgToMode( msg, 1 );
+				break;
+			}	
+			case PZStudio_Landing: {	//普通降落 速度--
+				uint16_t speed = (pack->data[0] << 8) | pack->data[1];
+				openmvmode = atage_mode;
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 2;		
+				msg.params[0] = speed;
+				SendMsgToMode( msg, 1 );
+				current_position_z = 0;
+				break;
+			}
+			case PZStudio_AtageLanding: {	//定点降落 速度--
+				uint16_t speed = (pack->data[0] << 8) | pack->data[1];
+				openmvmode = atage_mode;
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 10;		
+				msg.params[0] = speed;
+				SendMsgToMode( msg, 1 );
+				current_position_z = 0;
+				break;
+			}
+			case PZStudio_Rotate: {		//顺时针/逆时针 旋转 -- 度
+				uint8_t div = pack->data[0];
+				uint16_t temp = (pack->data[1] << 8) | pack->data[2];
+				double yaw = degree2rad((double)temp);
+				
+				if(div == 1)
+					Attitude_Control_set_Target_YawRelative(-yaw);
+				else if(div == 2)
+					Attitude_Control_set_Target_YawRelative(yaw);
+				else 
+					break;
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 3;		
+				SendMsgToMode( msg, 1 );
+				break;
+			}
+			case PZStudio_Speed: {		//设置飞行速度--
+				flyspeed = (pack->data[0] << 8) | pack->data[1];
+				PZStudio_Ack(PZStudio_Speed, 1);
+				break;
+			}
+			case PZStudio_RGB: {		//设置飞机大灯RGB	
+				setLedManualCtrl(pack->data[3], pack->data[4], pack->data[5], false, 0 );
+				PZStudio_Ack(PZStudio_RGB, 1);
+				break;
+			}
+			case PZStudio_WayPoint_1: {	//向 前/后/左/右/上/下 飞 -- cm
+				uint8_t div = pack->data[0];	//前:03/后:04/左:05/右:06/上:01/下:02
+				uint16_t distance = (pack->data[1] << 8) | pack->data[2];
+				
+				Position_Sensor gps_sensor;
+				do {
+					os_delay(0.01);
+					GetPositionSensor( 15, &gps_sensor );
+				} while(gps_sensor.data.available != true);
+				current_position_z = gps_sensor.data.position.z;
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 4;		
+				msg.params[0] = div;
+				if(div == 1) {
+					//msg.params[1] = gps_sensor.data.position.z + distance;
+					msg.params[1] = current_position_z + distance;
+					current_position_z = msg.params[1];
+				} else if(div == 2) {
+					//msg.params[1] = gps_sensor.data.position.z - distance;
+					msg.params[1] = current_position_z - distance;
+					current_position_z = msg.params[1];
+				} else {
+					msg.params[1] = distance;
+				}
+				msg.params[2] = flyspeed;
+				SendMsgToMode( msg, 1 );
+				break;
+			}
+			case PZStudio_WayPoint_2: {	//向 前/后  左/右  上/下 飞 -- cm
+				uint8_t div_x = pack->data[0];		//前:01/后:02
+				uint16_t distance_x = (pack->data[1] << 8) | pack->data[2];
+				uint8_t div_y = pack->data[3];		//左:01/右:02
+				uint16_t distance_y = (pack->data[4] << 8) | pack->data[5];
+				uint8_t div_z = pack->data[6];		//上:01/下:02
+				uint16_t height = (pack->data[7] << 8) | pack->data[8];
+				
+//				Position_Sensor gps_sensor;
+//				do {
+//					os_delay(0.01);
+//					GetPositionSensor( 15, &gps_sensor );
+//				} while(gps_sensor.data.available != true);
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 5;	
+				msg.params[0] = flyspeed;	
+				msg.params[1] = div_x;
+				msg.params[2] = distance_x;
+				msg.params[3] = div_y;
+				msg.params[4] = distance_y;
+				msg.params[5] = div_z;
+				msg.params[6] = height;
+				SendMsgToMode( msg, 1 );
+				break;
+			}
+			case PZStudio_WayPoint_3: {	//向 前/后/左/右/上/下 飞 -- *0.01秒
+				uint8_t div = pack->data[0];		//前:31/后:32/左:33/右:34/上:35/下:36
+				uint16_t time = (pack->data[1] << 8) | pack->data[2];
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 6;	
+				msg.params[0] = flyspeed;	
+				msg.params[1] = div;
+				msg.params[2] = time;
+				SendMsgToMode( msg, 1 );
+				break;
+			}
+			case PZStudio_FlyAtage: {	//飞向--号标签 高度 -- cm
+				uint16_t tag_id = (pack->data[0] << 8) | pack->data[1];
+				uint8_t height = pack->data[2];
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 9;	
+				msg.params[0] = flyspeed;	
+				msg.params[1] = tag_id;
+				msg.params[2] = height;
+				SendMsgToMode( msg, 1 );
+				break;
+			}
+			case PZStudio_SetAtageID: {	//设置编程台定点标签
+				uint64_t tag_id = pack->data[0];
+			
+				UpdateParam( "mv_atage_id", tag_id );
+				PZStudio_Ack(PZStudio_SetAtageID, 1);
+				break;
+			}
+			case PZStudio_AtageOffset: {	//二维码偏移校准
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 11;		
+				SendMsgToMode( msg, 1 );
+				break;
+			}
+			case PZStudio_lock: {			//停止电机
+				ModeMsg msg;
+				msg.cmd = 12;
+				msg.cmd_type = 3;
+				SendMsgToMode( msg, 1 );
+				break;
+			}
+			case PZStudio_AtageOffset_xy: {		//二维码校准偏移
+				uint8_t *buff;
+				float mv_offset_x;
+				buff = (uint8_t *)&mv_offset_x;
+				buff[0] = pack->data[3];
+				buff[1] = pack->data[2];
+				buff[2] = pack->data[1];
+				buff[3] = pack->data[0];
+				float mv_offset_y;
+				buff = (uint8_t *)&mv_offset_y;
+				buff[0] = pack->data[7];
+				buff[1] = pack->data[6];
+				buff[2] = pack->data[5];
+				buff[3] = pack->data[4];
+				
+				uint64_t sumX = *(uint64_t*)&mv_offset_x;
+				uint64_t sumY = *(uint64_t*)&mv_offset_y;
+				UpdateParam( "mv_offset_x_100", sumX);
+				UpdateParam( "mv_offset_y_100", sumY);
+				
+				PZStudio_Ack(PZStudio_AtageOffset_xy, 1);
+				break;
+			}
+			case PZStudio_DisOffset_xy: {
+				float distance_ratio_step = 0.05f;	//误差步进
+				
+				//读取模式配置
+				ModeFuncCfg MFunc_cfg;
+				ReadParamGroup( "MFunc", (uint64_t*)&MFunc_cfg, 0 );
+				float openmv_distance_ratio_x = MFunc_cfg.openmv_distance_ratio_x[0];
+				float openmv_distance_ratio_y = MFunc_cfg.openmv_distance_ratio_y[0];
+				
+				if(pack->data[0] == 1) {	//前后方向
+					if(pack->data[1] == 1) {		//偏长
+						openmv_distance_ratio_x += distance_ratio_step;
+					} else if(pack->data[1] == 2) {	//偏短
+						openmv_distance_ratio_x -= distance_ratio_step;
+					}
+					uint64_t sumX = *(uint64_t*)&openmv_distance_ratio_x;
+					UpdateParam( "mv_dis_ratioX", sumX);
+				} 
+				else if(pack->data[0] == 2) {	//左右方向
+					if(pack->data[1] == 1) {		//偏长
+						openmv_distance_ratio_y += distance_ratio_step;
+					} else if(pack->data[1] == 2) {	//偏短
+						openmv_distance_ratio_y -= distance_ratio_step;
+					}
+					uint64_t sumY = *(uint64_t*)&openmv_distance_ratio_y;
+					UpdateParam( "mv_dis_ratioY", sumY);
+				}
+					
+				PZStudio_Ack(PZStudio_DisOffset_xy, 1);
+				break;
+			}
+			case PZStudio_SetTakeOffHeight: {
+				uint16_t height = (pack->data[1] << 8) | pack->data[0];
+				float mv_takeoff_alt = (float)height * 0.01;
+				
+				uint64_t sum = *(uint64_t*)&mv_takeoff_alt;
+				UpdateParam( "mv_takeoff_alt", sum );
+				PZStudio_Ack(PZStudio_SetTakeOffHeight, 1);
+				break;
+			}
+			case PZStudio_ServerAngle: {
+				uint16_t angle = (pack->data[1] << 8) | pack->data[0];
+				
+				if(angle >= 0 && angle <= 180) {
+					IRServo_ControlServo((uint8_t)angle);
+				}
+				
+				PZStudio_Ack(PZStudio_ServerAngle, 1);
+				break;
+			}
+			case PZStudio_Send_IRData: {
+				IRServo_IRData(pack->data, 4);
+				
+				PZStudio_Ack(PZStudio_Send_IRData, 1);
+				break;
+			}
+			case PZStudio_Goto_Altitude: {		//定点当前位置高度
+				uint8_t *buff;
+				float altitude;
+				buff = (uint8_t *)&altitude;
+				buff[0] = pack->data[3];
+				buff[1] = pack->data[2];
+				buff[2] = pack->data[1];
+				buff[3] = pack->data[0];
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 13;	
+				msg.params[0] = altitude;	
+				current_position_z = altitude;
+				SendMsgToMode( msg, 1 );
+				
+				break;
+			}
+		}
+	}
+}
+
+

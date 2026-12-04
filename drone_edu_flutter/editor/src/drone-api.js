@@ -1,0 +1,304 @@
+// src/services/drone-api.js
+
+let writeCharacteristic = null;
+
+export function setProtocolWriteCharacteristic(characteristic) {
+  writeCharacteristic = characteristic;
+}
+
+// 修复：校验码是字节2到字节14的和取低8位
+function calculateChecksum(data) {
+  let sum = 0;
+  for (let i = 2; i <= 14; i++) {
+    sum += data[i];
+  }
+  return sum & 0xFF;
+}
+
+async function sendBluetoothData(data, description = '') {
+  if (!writeCharacteristic) throw new Error('[API] 蓝牙写入特征未设置');
+  try {
+    const hexData = Array.from(data).map(b => '0x' + b.toString(16).padStart(2, '0')).join(' ');
+    const hexDataSpaced = Array.from(data).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+
+    // [新增] 详细的发送日志
+    console.log(`%c[蓝牙发送] 准备发送 ${data.length} 字节`, 'color: red; font-weight: bold;');
+    console.log(`%c[蓝牙发送] 描述: ${description}`, 'color: red;');
+    console.log(`%c[蓝牙发送] 数据: ${hexDataSpaced}`, 'color: red; font-weight: bold;');
+    console.log(`%c[蓝牙发送] 解析: [0]=${data[0].toString(16)} [1]=${data[1].toString(16)} [2]=${data[2].toString(16)} [3]=${data[3].toString(16)} ... [15]=${data[15].toString(16)}`, 'color: red;');
+
+    console.log(`[API] 正在发送${description ? ' ' + description : ''}: ${hexData}`);
+
+    const startTime = performance.now();
+    await writeCharacteristic.writeValue(data);
+    const endTime = performance.now();
+
+    console.log(`%c[蓝牙发送] 发送完成，耗时: ${(endTime - startTime).toFixed(2)}ms`, 'color: red; font-weight: bold;');
+    return true;
+  } catch (error) {
+    console.error(`%c[蓝牙发送] 发送失败: ${error.message}`, 'color: red; background: yellow;');
+    console.error('[API] 发送数据失败:', error);
+    throw error;
+  }
+}
+
+// 导出发送蓝牙数据函数，供图片确认使用
+export async function sendRawBluetoothData(data) {
+  return sendBluetoothData(data);
+}
+
+// ===================================================================
+// ---          无人机指令函数 (恢复为你原始的、正确的命名)        ---
+// ===================================================================
+
+// 修复：起飞指令 - 高度2字节在字节3-4位置
+export async function takeOff(heightCm) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x22, (heightCm >> 8) & 0xFF, heightCm & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `起飞指令 - 高度: ${heightCm}cm`);
+}
+
+// 修复：降落指令 - 只支持普通降落，速度2字节在字节3-4位置
+export async function landDrone(speed = 30) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x2F, (speed >> 8) & 0xFF, speed & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `普通降落指令 - 速度: ${speed}`);
+}
+
+// 新增：急停指令 - 使用正确的0xF4命令码
+export async function emergencyStop() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xF4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '急停指令');
+}
+
+// 修复：移动指令 - 距离2字节在字节4-5位置
+export async function flyDirection(direction, distanceCm) {
+  const directionCodes = { 'up': 0x01, 'down': 0x02, 'forward': 0x03, 'backward': 0x04, 'left': 0x05, 'right': 0x06 };
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x23, directionCodes[direction], (distanceCm >> 8) & 0xFF, distanceCm & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `移动指令 - 方向: ${direction}, 距离: ${distanceCm}cm`);
+}
+
+// 修复：旋转指令 - 角度2字节在字节4-5位置
+export async function rotateDrone(direction, angleDegrees) {
+  const rotationCode = direction === 'clockwise' ? 0x01 : 0x02;
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x25, rotationCode, (angleDegrees >> 8) & 0xFF, angleDegrees & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `旋转指令 - 方向: ${direction === 'clockwise' ? '顺时针' : '逆时针'}, 角度: ${angleDegrees}°`);
+}
+
+// 修复：解锁怠速指令 - 确保16字节格式和正确的校验码
+export async function unlockDrone() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x2B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '解锁怠速指令');
+}
+
+
+// ===================================================================
+// --- [新增功能] 实现了 "等待" 指令，用于暂停程序执行 ---
+// ===================================================================
+/**
+ * 等待指定的秒数。这是一个纯软件延时，不向无人机发送任何指令。
+ * @param {number} DURATION - 等待的秒数，从Blockly积木传入。
+ */
+export async function wait(DURATION) {
+  console.log(`[API] 程序开始等待 ${DURATION} 秒...`);
+  // 使用 Promise 和 setTimeout 创建一个异步延迟
+  return new Promise(resolve => {
+    // setTimeout 的时间单位是毫秒，所以需要将秒数乘以1000
+    setTimeout(() => {
+      console.log(`[API] ${DURATION} 秒等待结束。`);
+      resolve(); // Promise 完成，程序可以继续执行
+    }, DURATION * 1000);
+  });
+}
+// ===================================================================
+
+
+// 修复：设置飞行速度指令 - 速度2字节在字节3-4位置
+export async function setFlightSpeed(speed) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x28, (speed >> 8) & 0xFF, speed & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `设置飞行速度 - 速度: ${speed}`);
+}
+
+// 新增：时间飞行指令 - 按时间飞行（*0.01秒）
+export async function flyDirectionByTime(direction, timeMs) {
+  const directionCodes = { 'forward': 0x31, 'backward': 0x32, 'left': 0x33, 'right': 0x34, 'up': 0x35, 'down': 0x36 };
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x51, directionCodes[direction], (timeMs >> 8) & 0xFF, timeMs & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `时间飞行指令 - 方向: ${direction}, 时间: ${timeMs * 0.01}秒`);
+}
+
+
+
+// 修复：切换OpenMV模式指令 - 确保16字节格式
+export async function switchOpenMvMode(mode) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xA0, parseInt(mode, 16), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `切换OpenMV模式 - 模式: ${mode}`);
+}
+
+// 修复：切换前OpenMV模式指令 - 确保16字节格式
+export async function switchPrevOpenMvMode(mode) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xA1, parseInt(mode, 16), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `切换前OpenMV模式 - 模式: ${mode}`);
+}
+
+// 修复：设置飞机大灯RGB指令 - RGB值在字节6-8位置，函数名修正为驼峰命名
+export async function setAircraftLightRgb(r, g, b) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x26, 0x14, 0x00, 0x00, r & 0xFF, g & 0xFF, b & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `设置飞机大灯RGB - R:${r}, G:${g}, B:${b}`);
+}
+
+// 修复：设置编程台标签指令 - 确保16字节格式
+export async function setProgrammingStationTag() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xF3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '设置编程台标签指令');
+}
+
+// 修复：设置LAB阈值指令 - 确保16字节格式
+export async function setLineFollowingLabThreshold() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xF2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '设置LAB阈值指令');
+}
+
+// 适配飞控 pzstudio_unpack.cpp:588 — 编程台起飞高度 uint16 小端序在字节3-4位置
+export async function setProgrammingStationTakeoffHeight(height) {
+  const val = Math.max(0, Math.round(Number(height) || 0)) & 0xFFFF;
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xF7, val & 0xFF, (val >> 8) & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `设置编程台起飞高度 - 高度: ${val}cm`);
+}
+
+// 修复：定点当前标签高度指令 - 高度2字节在字节3-4位置
+export async function fixedPointCurrentTagHeight(heightCm) {
+  const val = Math.max(0, Math.round(Number(heightCm) || 0)) & 0xFFFF;
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xA6, (val >> 8) & 0xFF, val & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `定点当前标签高度 - 高度: ${val}cm`);
+}
+
+// 适配飞控 pzstudio_unpack.cpp:290 — 循线方向在字节6(data[3])，兼容 '01'-'04' 与英文方向名
+export async function lineFollowingFlight(direction) {
+  const directionCodes = {
+    '01': 0x01, '02': 0x02, '03': 0x03, '04': 0x04,
+    forward: 0x01, backward: 0x02, left: 0x03, right: 0x04,
+  };
+  const dirByte = directionCodes[String(direction)] ?? (parseInt(direction, 16) & 0xFF);
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x41, 0x00, 0x00, 0x00, dirByte, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `循线飞行指令 - 方向: ${direction} (0x${dirByte.toString(16)})`);
+}
+
+// 修复：拍照保存到C盘指令 - 确保16字节格式
+export async function takePhotoSaveCDrive() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '拍照保存到C盘指令');
+}
+
+// 修复：停止循线指令 - 确保16字节格式
+export async function stopLineFollowing() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xF1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '停止循线指令');
+}
+
+// 修复：数据响应确认指令 - 确保16字节格式
+export async function dataResponseAcknowledgment() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x71, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '数据响应确认指令');
+}
+
+// 修复：二维码校准指令 - 确保16字节格式
+export async function droneQrCodeCalibration() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x21, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '二维码校准指令');
+}
+
+// 适配飞控 pzstudio_unpack.cpp:537-546 — X/Y偏移大端序float在字节3-10位置
+export async function qrCodeCalibrationOffset(xOffset, yOffset) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xF5, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+
+  const view = new DataView(data.buffer);
+  view.setFloat32(3, Number(xOffset) || 0, false); // 大端序匹配固件反序拼装
+  view.setFloat32(7, Number(yOffset) || 0, false);
+
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `二维码校准偏移 - X:${xOffset}, Y:${yOffset}`);
+}
+
+// 修复：距离偏移指令 - 方向和偏移类型在字节3-4位置
+export async function distanceOffset(direction, offsetType) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xF6, parseInt(direction), parseInt(offsetType), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `距离偏移 - 方向:${direction}, 类型:${offsetType}`);
+}
+
+// 适配飞控 pzstudio_unpack.cpp:597 — 舵机角度 uint16 小端序在字节3-4位置 (0-180°)
+export async function controlDroneServo(angle) {
+  const val = Math.max(0, Math.min(180, Math.round(Number(angle) || 0)));
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xF8, val & 0xFF, (val >> 8) & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `控制舵机 - 角度: ${val}°`);
+}
+
+// 修复：发射红外数据指令 - 4字节数据在字节3-6位置
+export async function emitInfraredData(byte1, byte2, byte3, byte4) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xF9, parseInt(byte1) & 0xFF, parseInt(byte2) & 0xFF, parseInt(byte3) & 0xFF, parseInt(byte4) & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `发射红外数据 - 数据: ${byte1},${byte2},${byte3},${byte4}`);
+}
+
+// 适配飞控 pzstudio_unpack.cpp:616-619 — 定点当前位置高度大端序float在字节3-6位置
+export async function fixedPointCurrentPositionHeight(height) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xA8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+
+  const view = new DataView(data.buffer);
+  view.setFloat32(3, Number(height) || 0, false); // 大端序匹配固件反序拼装
+
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, `定点当前位置高度 - 高度: ${height}cm`);
+}
+
+// 修复：请求传感器数据指令 - 确保16字节格式
+export async function requestSensorData() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x71, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '请求传感器数据');
+}

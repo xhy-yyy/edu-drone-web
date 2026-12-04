@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="EDU 小飞机积木编程工作区">
+  <meta name="theme-color" content="#8ed0fc">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="favicon.ico">
+  <title>EDU 小飞机</title>
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: linear-gradient(135deg, #8ED0FC 0%, #BCE5FF 36%, #DDF4FF 68%, #CBF6EE 100%);
+      font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    }
+    #edu-web-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: #0F2942;
+      z-index: 1;
+      pointer-events: none;
+    }
+    #edu-web-splash .spinner {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 3px solid rgba(2, 132, 199, 0.22);
+      border-top-color: #0284C7;
+      animation: eduSpin 0.85s linear infinite;
+    }
+    @keyframes eduSpin { to { transform: rotate(360deg); } }
+    #edu-blockly-editor { position: relative; background: #FAFDFF; }
+    #edu-blockly-editor.edu-pointer-blocked,
+    #edu-blockly-editor.edu-pointer-blocked * {
+      pointer-events: none !important;
+    }
+    body.edu-modal-open .blocklyWidgetDiv,
+    body.edu-modal-open .blocklyDropDownDiv,
+    body.edu-modal-open .blocklyTooltipDiv {
+      pointer-events: none !important;
+      visibility: hidden !important;
+    }
+    .blocklyMainBackground { fill: #FAFDFF !important; stroke: none !important; }
+    .blocklyToolbox {
+      background: linear-gradient(180deg, #EAF6FF 0%, #EFFBF8 100%) !important;
+      border-right: 1px solid #CFE8F8 !important;
+      padding: 8px 9px 8px 6px !important;
+      min-width: max-content !important;
+      box-sizing: border-box !important;
+    }
+    .blocklyToolboxCategory {
+      border-radius: 10px !important;
+      margin: 3.5px 2px !important;
+      padding: 7px 10px !important;
+      white-space: nowrap !important;
+      background-color: rgba(255, 255, 255, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.80);
+      transition: background-color 0.14s ease, box-shadow 0.14s ease !important;
+    }
+    .blocklyToolboxCategoryContainer:focus,
+    .blocklyToolboxCategoryContainer:focus-visible,
+    .blocklyToolbox:focus,
+    .blocklyActiveFocus { outline: none !important; }
+    .blocklyToolboxCategory:not(.blocklyToolboxSelected):hover {
+      background-color: rgba(255, 255, 255, 0.88) !important;
+      box-shadow: 0 2px 8px rgba(14, 116, 184, 0.08) !important;
+    }
+    .blocklyToolboxSelected {
+      border-color: rgba(255, 255, 255, 0.35) !important;
+      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.24) !important;
+    }
+    .blocklyToolboxSelected .blocklyToolboxCategoryLabel { color: #FFFFFF !important; }
+    .blocklyFlyoutBackground {
+      fill: #F3FAFE !important;
+      fill-opacity: 0.97 !important;
+      stroke: #CBE6F8 !important;
+      stroke-width: 1px !important;
+    }
+    .blocklyText, .blocklyFieldLabel, .blocklyTreeLabel, .blocklyToolboxCategoryLabel {
+      font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Helvetica Neue", sans-serif !important;
+    }
+    .blocklyTreeLabel, .blocklyToolboxCategoryLabel {
+      font-size: 13px !important;
+      font-weight: 700 !important;
+      color: #1E3A5F;
+    }
+    .blocklySelected > .blocklyPath { stroke: #0EA5E9 !important; stroke-width: 3px !important; }
+    @media (max-height: 480px), (max-width: 560px) {
+      .blocklyToolbox { padding: 4px 7px 4px 4px !important; }
+      .blocklyToolboxCategory { border-radius: 8px !important; margin: 2px 1px !important; padding: 4px 7px !important; }
+      .blocklyTreeLabel, .blocklyToolboxCategoryLabel { font-size: 11.5px !important; }
+    }
+  </style>
+  <script defer src="editor/editor.js"></script>
+  <script defer src="flutter_bootstrap.js"></script>
+</head>
+<body>
+  <div id="edu-web-splash">
+    <div class="spinner"></div>
+    <div style="font-size:15px;font-weight:800;letter-spacing:0.3px;">EDU 小飞机 · 正在启动工作区…</div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('edu-web-splash');
+      if (splash) splash.remove();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,469 @@
+import { createBlockly } from './Blockly.js';
+import { createExecution } from './Execution.js';
+import { createBluetooth } from './bluetooth.js';
+import { createSimulator } from './simulator.js';
+import { createProjectStore } from './projects.js';
+import { download as browserDownload, pickFile as browserPickFile } from './download.js';
+import { locale, t } from './locale.js';
+
+const editorAsset = document.currentScript.src;
+
+function mount(container, onEvent, platform = {}) {
+  let active = true;
+  let pendingUpdate = false;
+  let pendingTelemetry = false;
+  const emit = (event, data) => {
+    if (active) onEvent(JSON.stringify({ event, ...data }));
+  };
+  const emitTelemetry = () => {
+    if (!active || pendingTelemetry) return;
+    pendingTelemetry = true;
+    queueMicrotask(() => {
+      pendingTelemetry = false;
+      if (!active) return;
+      emit('telemetry', {
+        readings: state.sensorData,
+        simCommand: simulator.getActiveCommand(),
+        variables: state.variables,
+      });
+    });
+  };
+  const update = () => {
+    if (!active || pendingUpdate) return;
+    pendingUpdate = true;
+    queueMicrotask(() => {
+      pendingUpdate = false;
+      if (!active) return;
+      const ws = editor.blocklyWorkspace.value;
+      const blocks = ws?.getAllBlocks(false) ?? [];
+      const sensors = [...new Set(blocks.map(block => block.type))].flatMap(type => {
+        const definition = editor.sensorBlockDefinitions.find(item => `drone_${item.id}` === type);
+        if (!definition) return [];
+        const key = definition.id.slice('sensor_'.length).replace(/_([a-z])/g, (part, letter) => letter.toUpperCase());
+        return [{ key, name: t(definition.nameKey), value: state.sensorData[key] ?? 0 }];
+      });
+      const activeKeys = [
+        ...new Set(
+          (ws?.getTopBlocks?.(true) ?? [])
+            .filter(b => b.type === 'drone_when_key_pressed')
+            .map(b => b.getFieldValue('KEY'))
+            .filter(Boolean),
+        ),
+      ];
+      emit('state', {
+        connected: state.connectedDevice.value?.name ?? null,
+        executing: state.isExecuting.value,
+        simulating: simulator.isSimulating(),
+        paused: simulator.isPaused() || execution.isPaused(),
+        simCommand: simulator.getActiveCommand(),
+        simTimeScale: simulator.getTimeScale(),
+        blockCount: blocks.length,
+        canUndo: editor.canUndo(),
+        canRedo: editor.canRedo(),
+        activeKeys,
+        variables: state.variables,
+        readings: state.sensorData,
+        sensors,
+        ...projects.snapshot(),
+        ...bluetooth.snapshot(),
+      });
+    });
+  };
+  const showStatus = (message, type = 'info') => {
+    if (typeof message !== 'string') message = locale.value === 'zh-CN' ? message.zh : message.en;
+    emit('status', { message, type });
+  };
+  const state = {
+    connectedDevice: { value: null },
+    isExecuting: { value: false },
+    sensorData: {
+      voltage: 0, pressureAltitude: 0, opticalFlowX: 0, opticalFlowY: 0, laserHeight: 0,
+      obstacleLaser: 0, accelX: 0, accelY: 0, accelZ: 0, gyroX: 0, gyroY: 0, gyroZ: 0,
+      qrCodeId: 0, offsetX: 0, offsetY: 0,
+      simPitch: 0, simRoll: 0, simSpeed: 0, ledR: 14, ledG: 165, ledB: 233,
+    },
+    executionStatus: { currentCommand: '', progress: 0, isWaiting: false },
+    flightStatus: { isFlying: false, isLanding: false, lastVoltageCheck: 0, lowVoltageWarned: false },
+    sensorPromiseResolver: { value: null },
+    variables: [],
+    setIsExecuting(value) {
+      state.isExecuting.value = value;
+      update();
+    },
+    updateVariables(list) {
+      state.variables = Array.isArray(list) ? list : [];
+      emitTelemetry();
+    },
+    updateSensorData(values) {
+      Object.assign(state.sensorData, values);
+      emitTelemetry();
+    },
+    updateExecutionStatus(values) {
+      Object.assign(state.executionStatus, values);
+    },
+    updateFlightStatus(values) {
+      Object.assign(state.flightStatus, values);
+    },
+  };
+  const download = platform.download ?? browserDownload;
+  const pickFile = platform.pickFile ?? browserPickFile;
+  const editor = createBlockly(
+    error => showStatus(`${t('blockly.parseFileFailed')}: ${error.message}`, 'error'),
+    download,
+    pickFile,
+    showStatus,
+  );
+  const bluetooth = createBluetooth(state, update, showStatus, () => execution.dispose(), platform.bluetooth);
+  const execution = createExecution(
+    state,
+    editor,
+    bluetooth,
+    showStatus,
+    download,
+    photo => emit('photo', photo),
+    () => update(),
+  );
+  const simulator = createSimulator(state, editor, showStatus, update);
+  const projects = createProjectStore(editor, showStatus, update);
+
+  let projectSyncTimer = null;
+  const scheduleProjectSync = () => {
+    clearTimeout(projectSyncTimer);
+    projectSyncTimer = setTimeout(() => {
+      projects.syncActiveWorkspace();
+      update();
+    }, 750);
+  };
+
+  function readNumericInput(block, inputName) {
+    const target = block?.getInputTargetBlock?.(inputName);
+    if (!target) return null;
+    if (target.type === 'math_number') {
+      const val = Number(target.getFieldValue('NUM'));
+      return Number.isFinite(val) ? val : null;
+    }
+    return null;
+  }
+
+  function runPreflightCheck() {
+    const ws = editor.blocklyWorkspace.value;
+    const isZh = locale.value === 'zh-CN';
+    const issues = [];
+    const voltage = Number(state.sensorData.voltage || 0);
+    if (voltage > 0 && voltage < 3.55) {
+      issues.push({
+        severity: 'error',
+        message: isZh
+          ? `当前电池电压偏低（${voltage.toFixed(2)}V < 3.55V），请先充电再起飞`
+          : `Battery voltage is low (${voltage.toFixed(2)}V < 3.55V). Charge before takeoff.`,
+      });
+    }
+    const runStack = ws?.getTopBlocks?.(true)?.find(b => b.type === 'drone_when_run_clicked');
+    if (!runStack || !runStack.getNextBlock?.()) {
+      issues.push({
+        severity: 'error',
+        message: isZh
+          ? '未找到「当▶️被点击时」积木或下方未连接执行积木'
+          : 'No runnable blocks attached under "When clicked".',
+      });
+      emit('preflightResult', { issues, voltage });
+      return;
+    }
+
+    let seenTakeoff = false;
+    let seenLand = false;
+    let warnedMoveBeforeTakeoff = false;
+    let warnedCeiling = false;
+    let warnedUint16 = false;
+    let warnedServo = false;
+
+    const visit = (blk) => {
+      let cur = blk;
+      while (cur) {
+        if (cur.type === 'drone_take_off') {
+          seenTakeoff = true;
+          const h = readNumericInput(cur, 'HEIGHT');
+          if (h !== null && h > 300 && !warnedCeiling) {
+            warnedCeiling = true;
+            issues.push({
+              severity: 'warning',
+              message: isZh
+                ? `起飞高度设为 ${h} cm，超过飞控室内限高 300 cm`
+                : `Takeoff height (${h} cm) exceeds firmware 300 cm ceiling.`,
+            });
+          }
+        } else if (cur.type === 'drone_land_drone' || cur.type === 'drone_emergency_stop') {
+          seenLand = true;
+        } else if (cur.type === 'drone_fly_direction' || cur.type === 'drone_rotate_drone') {
+          if (!seenTakeoff && !warnedMoveBeforeTakeoff) {
+            warnedMoveBeforeTakeoff = true;
+            issues.push({
+              severity: 'warning',
+              message: isZh
+                ? '移动/旋转积木之前未检测到「起飞」积木，真机需先起飞'
+                : 'Move/Rotate appears before any "Take Off" block.',
+            });
+          }
+          if (cur.type === 'drone_fly_direction') {
+            const d = readNumericInput(cur, 'DISTANCE');
+            if (d !== null && d > 65535 && !warnedUint16) {
+              warnedUint16 = true;
+              issues.push({
+                severity: 'warning',
+                message: isZh
+                  ? `移动距离 ${d} cm 超过单次协议上限 65535 cm，请分段飞行`
+                  : `Move distance (${d} cm) exceeds single-command 65535 cm limit.`,
+              });
+            }
+          }
+        } else if (cur.type === 'drone_control_drone_servo') {
+          const ang = readNumericInput(cur, 'ANGLE');
+          if (ang !== null && (ang < 0 || ang > 180) && !warnedServo) {
+            warnedServo = true;
+            issues.push({
+              severity: 'warning',
+              message: isZh
+                ? `舵机角度 ${ang}° 超出有效范围 0–180°`
+                : `Servo angle (${ang}°) is outside 0–180°.`,
+            });
+          }
+        }
+        // Traverse nested statement inputs (loops / conditionals)
+        for (const input of cur.inputList || []) {
+          const child = input?.connection?.targetBlock?.();
+          if (child && input.type === 3) visit(child);
+        }
+        cur = cur.getNextBlock?.();
+      }
+    };
+    visit(runStack.getNextBlock());
+
+    if (seenTakeoff && !seenLand) {
+      issues.push({
+        severity: 'warning',
+        message: isZh
+          ? '程序包含「起飞」但末尾缺少「降落」积木，任务结束后飞机将保持悬停'
+          : 'Program takes off without a "Land" block at the end.',
+      });
+    }
+    emit('preflightResult', { issues, voltage });
+  }
+
+  editor.initBlockly(container, new URL('media/', editorAsset).href);
+  projects.restoreActiveProject();
+  editor.blocklyWorkspace.value.addChangeListener(event => {
+    if (!event.isUiEvent) {
+      editor.scheduleAutoSave();
+      scheduleProjectSync();
+      update();
+    }
+    if (state.connectedDevice.value) {
+      execution.handleBlockClick(event);
+    } else if (event.type === 'click' && event.blockId) {
+      const ws = editor.blocklyWorkspace.value;
+      const clicked = ws?.getBlockById?.(event.blockId);
+      const top = clicked?.getRootBlock?.();
+      if (top?.type === 'drone_when_clicked') {
+        const next = top.getNextBlock?.();
+        if (next) void simulator.simulateProgram(next);
+      }
+    }
+  });
+
+  const recentKeys = new Map();
+  const normalizeKey = (raw) => {
+    if (typeof raw !== 'string') return '';
+    if (raw === ' ' || raw === 'Spacebar' || raw === 'Space') return ' ';
+    if (raw.length === 1) return raw.toLowerCase();
+    return raw;
+  };
+  const triggerKey = (rawKey, { allowSpaceFallbackSim = false } = {}) => {
+    const key = normalizeKey(rawKey);
+    if (!key) return false;
+    const now = Date.now();
+    if (now - (recentKeys.get(key) || 0) < 120) return false;
+    recentKeys.set(key, now);
+
+    const ws = editor.blocklyWorkspace.value;
+    const keyStack = ws?.getTopBlocks?.(true)?.find(
+      b => b.type === 'drone_when_key_pressed' && b.getFieldValue('KEY') === key,
+    );
+
+    if (state.connectedDevice.value) {
+      if (keyStack) {
+        void execution.handleKeyPress({ key, repeat: false, target: null });
+        return true;
+      }
+      return false;
+    }
+
+    if (keyStack) {
+      const next = keyStack.getNextBlock?.();
+      if (next) {
+        void simulator.simulateProgram(next);
+        return true;
+      }
+      return false;
+    }
+    if (allowSpaceFallbackSim && key === ' ') {
+      void simulator.simulateProgram();
+      return true;
+    }
+    return false;
+  };
+
+  const handleGlobalKeyDown = event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      Promise.resolve(editor.saveWorkspaceToFile()).catch(error => showStatus(error.message, 'error'));
+      return;
+    }
+    // When a Flutter modal overlay (e.g. Fullscreen 3D Arena) is open on Web,
+    // Flutter's Focus widget forwards keys via actions.keyPress to avoid double triggers.
+    if (document.body?.classList?.contains('edu-modal-open')) return;
+    if (event.repeat || event.target?.closest?.('input, textarea, [contenteditable=true]')) return;
+    if (triggerKey(event.key)) {
+      event.preventDefault();
+    }
+  };
+  document.addEventListener('keydown', handleGlobalKeyDown);
+  update();
+
+  const actions = {
+    open: editor.loadWorkspaceFromFile,
+    save: editor.saveWorkspaceToFile,
+    clear() {
+      if (!state.connectedDevice.value) {
+        simulator.resetSimulator(true);
+      } else {
+        simulator.stopSimulation(true);
+      }
+      editor.clearProgram();
+      editor.scheduleAutoSave();
+      projects.syncActiveWorkspace();
+      update();
+    },
+    undo() {
+      editor.undo();
+      update();
+    },
+    redo() {
+      editor.redo();
+      update();
+    },
+    cleanup() {
+      editor.cleanUpWorkspace();
+    },
+    template(id) {
+      simulator.stopSimulation(true);
+      editor.loadTemplate(id);
+      editor.scheduleAutoSave();
+      projects.syncActiveWorkspace();
+      update();
+    },
+    previewCode() {
+      const code = editor.generatePreviewCode();
+      emit('codePreview', { code });
+    },
+    preflightCheck() {
+      runPreflightCheck();
+    },
+    simulate: simulator.simulateProgram,
+    pause() {
+      if (simulator.isSimulating()) simulator.pauseSimulation();
+      else if (state.isExecuting.value) execution.pauseExecution();
+    },
+    resume() {
+      if (simulator.isSimulating()) simulator.resumeSimulation();
+      else if (state.isExecuting.value) execution.resumeExecution();
+    },
+    step() {
+      if (simulator.isSimulating()) simulator.stepSimulation();
+      else if (state.isExecuting.value) execution.stepExecution();
+    },
+    resetSim() {
+      if (!state.connectedDevice.value) simulator.resetSimulator(false);
+    },
+    simTimeScale(value) {
+      simulator.setTimeScale(value);
+    },
+    scan: bluetooth.scan,
+    connect(deviceId) {
+      simulator.stopSimulation(true);
+      return execution.connectDevice(deviceId);
+    },
+    reconnectLast() {
+      simulator.stopSimulation(true);
+      return execution.reconnectLast();
+    },
+    forgetLastDevice() {
+      bluetooth.forgetLastDevice();
+    },
+    disconnect: bluetooth.disconnectDevice,
+    run() {
+      simulator.stopSimulation(true);
+      return execution.executeProgram();
+    },
+    emergencyStop() {
+      simulator.stopSimulation(true);
+      return execution.stopMotors();
+    },
+    language(code) {
+      locale.value = code;
+      editor.updateToolbox();
+      update();
+    },
+    dismissPopups() {
+      editor.dismissPopups();
+    },
+    keyPress(key) {
+      triggerKey(key, { allowSpaceFallbackSim: true });
+    },
+    projectCreate(name) {
+      simulator.stopSimulation(true);
+      projects.createProject(name, false);
+    },
+    projectSaveAs(name) {
+      projects.createProject(name, true);
+    },
+    projectOpen(id) {
+      simulator.stopSimulation(true);
+      projects.openProject(id);
+    },
+    projectRename(payload) {
+      try {
+        const parsed = typeof payload === 'string' ? JSON.parse(payload) : payload;
+        projects.renameProject(parsed.id, parsed.name);
+      } catch {}
+    },
+    projectDuplicate(id) {
+      projects.duplicateProject(id);
+    },
+    projectDelete(id) {
+      simulator.stopSimulation(true);
+      projects.deleteProject(id);
+    },
+  };
+
+  return {
+    invoke(action, value) {
+      try {
+        Promise.resolve(actions[action](value)).catch(error => showStatus(error.message, 'error'));
+      } catch (error) {
+        showStatus(error.message, 'error');
+      }
+    },
+    dispose() {
+      active = false;
+      clearTimeout(projectSyncTimer);
+      simulator.stopSimulation(true);
+      document.removeEventListener('keydown', handleGlobalKeyDown);
+      const device = state.connectedDevice.value;
+      if (device) void bluetooth.disconnectDevice(device.id);
+      execution.dispose();
+      editor.disposeBlockly();
+    },
+  };
+}
+
+window.droneEduEditor = { mount };

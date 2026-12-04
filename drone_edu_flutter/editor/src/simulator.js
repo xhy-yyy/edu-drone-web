@@ -1,0 +1,803 @@
+import * as Blockly from 'blockly/core';
+import { javascriptGenerator } from 'blockly/javascript';
+import { locale, t } from './locale.js';
+
+javascriptGenerator.addReservedWords('stepGate,__readVars');
+
+/**
+ * 1:1 ACFly EDU Firmware Physics Simulator (acfly-edu slow firmware parity)
+ *
+ * Exact firmware constants sourced from acfly-edu(slow)_20250606_test:
+ * - Default horizontal/vertical flyspeed: 30 cm/s (pzstudio_unpack.cpp:192)
+ * - Max auto horizontal speed (maxAutoVelXY): 300 cm/s (ctrl_Position.cpp:4199)
+ * - Max auto horizontal accel (maxAutoAccXY): 300 cm/s² (ctrl_Position.cpp:4201)
+ * - Max auto vertical speed (maxAutoVelUp/Down): 100 cm/s (ctrl_Position.cpp:4218-4220)
+ * - Max auto vertical accel (maxAutoAccUp/Down): 250 / 200 cm/s² (ctrl_Position.cpp:4222-4224)
+ * - Yaw tracking angular speed (maxYSp * 0.7): 80 * 0.7 = 56 deg/s (Ctrl_Attitude.cpp:3696,4210)
+ * - Emergency landing descent speed: 80 cm/s (M35_Auto1.cpp:240)
+ * - Default normal landing speed: 30 cm/s, touchdown < 6 cm (M35_Auto1.cpp:740,744)
+ * - Max indoor ceiling height (maxHeight): 300 cm = 3.0 m (M35_Auto1.cpp:56)
+ * - Max lean angle (maxLean): 35 deg (Ctrl_Attitude.cpp:4207)
+ */
+export function createSimulator(state, editor, showStatus, update) {
+  const FW = {
+    DEFAULT_SPEED_CM: 30, // pzstudio_unpack.cpp: static uint16_t flyspeed = 30
+    MAX_AUTO_VEL_XY_CM: 300,
+    MAX_AUTO_ACC_XY_CM: 300,
+    MAX_AUTO_VEL_Z_CM: 100,
+    TAKEOFF_VEL_CM: 45, // Smooth ACFly EDU takeoff climb rate
+    MAX_AUTO_ACC_UP_CM: 250,
+    MAX_AUTO_ACC_DOWN_CM: 200,
+    YAW_RATE_DEG_S: 56, // cfg.maxYSp (80) * 0.7
+    YAW_ACC_DEG_S2: 180,
+    EMERGENCY_LAND_VEL_CM: 80,
+    MAX_HEIGHT_M: 3.0, // M35_Auto1.cpp: double maxHeight = 300
+    MAX_LEAN_DEG: 35,
+    GRAVITY_M_S2: 9.81,
+    UINT16_MAX_CM: 65535,
+  };
+
+  let activeRun = null;
+  let simulating = false;
+  let paused = false;
+  let stepCredits = 0;
+  let pauseResumeResolvers = [];
+  let activeCommand = '';
+  let timeScale = 1; // Strictly 1x (1:1 real-time) by default; user can switch 1x/2x/5x/10x
+
+  const isSimulating = () => simulating;
+  const isPaused = () => paused;
+  const getActiveCommand = () => activeCommand;
+  const getTimeScale = () => timeScale;
+
+  function flushPauseWaiters() {
+    const list = pauseResumeResolvers;
+    pauseResumeResolvers = [];
+    for (const fn of list) fn();
+  }
+
+  function pauseSimulation() {
+    if (!simulating || paused) return;
+    paused = true;
+    showStatus({ zh: '模拟已暂停', en: 'Simulation paused' }, 'info');
+    update();
+  }
+
+  function resumeSimulation() {
+    if (!simulating || !paused) return;
+    paused = false;
+    stepCredits = 0;
+    flushPauseWaiters();
+    showStatus({ zh: '模拟已继续', en: 'Simulation resumed' }, 'info');
+    update();
+  }
+
+  function stepSimulation() {
+    if (!simulating) return;
+    paused = true;
+    stepCredits += 1;
+    flushPauseWaiters();
+    update();
+  }
+
+  function waitWhilePaused(signal) {
+    if (!paused) return Promise.resolve();
+    if (stepCredits > 0) {
+      stepCredits -= 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) return reject(new Error('Simulation stopped'));
+      const onResume = () => {
+        signal.removeEventListener('abort', onAbort);
+        if (paused && stepCredits > 0) {
+          stepCredits -= 1;
+        }
+        resolve();
+      };
+      const onAbort = () => {
+        pauseResumeResolvers = pauseResumeResolvers.filter((fn) => fn !== onResume);
+        reject(new Error('Simulation stopped'));
+      };
+      pauseResumeResolvers.push(onResume);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  function buildVarReader(workspace) {
+    const vars = workspace.getVariableMap?.()?.getAllVariables?.() || [];
+    if (vars.length === 0 || !javascriptGenerator.nameDB_) return '() => []';
+    const entries = vars.map((v) => {
+      const jsName = javascriptGenerator.nameDB_.getName(
+        v.getId(),
+        Blockly.Names.NameType.VARIABLE,
+      );
+      const label = JSON.stringify(v.name);
+      return `{ name: ${label}, value: typeof ${jsName} === 'undefined' ? '' : String(${jsName}) }`;
+    });
+    return `() => [${entries.join(', ')}]`;
+  }
+
+  function setTimeScale(scale) {
+    const val = Number(scale);
+    if (!Number.isFinite(val) || val <= 0) return;
+    timeScale = Math.max(1, Math.min(20, val));
+    update();
+  }
+
+  /**
+   * Sleep in simulated seconds (automatically respects live timeScale changes!).
+   */
+  function sleepSimSeconds(simSeconds, signal) {
+    const targetSim = Math.max(0, Number(simSeconds) || 0);
+    if (targetSim <= 0) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) return reject(new Error('Simulation stopped'));
+      let elapsedSim = 0;
+      let lastReal = performance.now();
+      const tick = () => {
+        if (signal.aborted) return;
+        const now = performance.now();
+        const dtReal = Math.min(0.1, (now - lastReal) / 1000);
+        lastReal = now;
+        if (!paused) {
+          elapsedSim += dtReal * timeScale;
+        }
+        if (elapsedSim >= targetSim) {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+          return;
+        }
+        timer = setTimeout(tick, 25);
+      };
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new Error('Simulation stopped'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      let timer = setTimeout(tick, 25);
+    });
+  }
+
+  /**
+   * 1:1 Trapezoidal velocity-profile kinematic integrator.
+   * Computes exact real-world travel time from (distance, maxSpeed, accel):
+   * - Short distance (triangular profile): d <= v²/a -> T = 2 * sqrt(d / a)
+   * - Normal/Long distance (trapezoidal profile): T = d / v + v / a
+   * Drives smooth 35Hz real-time telemetry with physically accurate velocity & tilt!
+   */
+  async function runLinearProfile({
+    distance,
+    maxSpeed,
+    accel,
+    signal,
+    onStep,
+  }) {
+    const d = Math.abs(distance);
+    if (d < 1e-5) {
+      onStep(1, 0, 0);
+      return;
+    }
+    const vMax = Math.max(0.05, maxSpeed);
+    const aMax = Math.max(0.2, accel);
+
+    // Triangular vs Trapezoidal motion profile
+    const dAccelFull = (vMax * vMax) / aMax; // total accel + decel distance
+    let tAccel, tCruise, tTotal, vPeak;
+    if (d <= dAccelFull) {
+      tAccel = Math.sqrt(d / aMax);
+      tCruise = 0;
+      vPeak = aMax * tAccel;
+      tTotal = 2 * tAccel;
+    } else {
+      tAccel = vMax / aMax;
+      tCruise = (d - dAccelFull) / vMax;
+      vPeak = vMax;
+      tTotal = 2 * tAccel + tCruise;
+    }
+
+    await new Promise((resolve, reject) => {
+      if (signal.aborted) return reject(new Error('Simulation stopped'));
+      let simT = 0;
+      let lastReal = performance.now();
+      const dtIntervalMs = 28;
+
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new Error('Simulation stopped'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      const step = () => {
+        if (signal.aborted) return;
+        const now = performance.now();
+        const dtReal = Math.min(0.08, (now - lastReal) / 1000);
+        lastReal = now;
+        if (paused) {
+          timer = setTimeout(step, dtIntervalMs);
+          return;
+        }
+        simT += dtReal * timeScale;
+
+        if (simT >= tTotal) {
+          signal.removeEventListener('abort', onAbort);
+          onStep(1.0, 0, 0);
+          resolve();
+          return;
+        }
+
+        let s, v, a;
+        if (simT < tAccel) {
+          // Acceleration phase
+          a = aMax;
+          v = aMax * simT;
+          s = 0.5 * aMax * simT * simT;
+        } else if (simT < tAccel + tCruise) {
+          // Constant-velocity cruise phase (exact firmware speed!)
+          const tc = simT - tAccel;
+          a = 0;
+          v = vPeak;
+          s = 0.5 * aMax * tAccel * tAccel + vPeak * tc;
+        } else {
+          // Deceleration braking phase
+          const td = simT - (tAccel + tCruise);
+          a = -aMax;
+          v = Math.max(0, vPeak - aMax * td);
+          const remT = tTotal - simT;
+          s = d - 0.5 * aMax * remT * remT;
+        }
+
+        onStep((s / d), v, a);
+        timer = setTimeout(step, dtIntervalMs);
+      };
+
+      let timer = setTimeout(step, dtIntervalMs);
+    });
+  }
+
+  function stopSimulation(silent = false) {
+    if (!simulating && !activeRun) return;
+    paused = false;
+    stepCredits = 0;
+    flushPauseWaiters();
+    activeRun?.abort();
+    activeRun = null;
+    simulating = false;
+    activeCommand = '';
+    state.updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+    editor.blocklyWorkspace.value?.highlightBlock(null);
+    update();
+    if (!silent) {
+      showStatus(
+        { zh: '已停止三维模拟试飞', en: '3D simulation stopped' },
+        'info',
+      );
+    }
+  }
+
+  function resetSimulator(silent = false) {
+    stopSimulation(true);
+    state.updateSensorData({
+      voltage: 0,
+      laserHeight: 0,
+      pressureAltitude: 0,
+      opticalFlowX: 0,
+      opticalFlowY: 0,
+      gyroZ: 0,
+      simPitch: 0,
+      simRoll: 0,
+      simSpeed: 0,
+      ledR: 37,
+      ledG: 99,
+      ledB: 235,
+    });
+    update();
+    if (!silent) {
+      showStatus(
+        { zh: '模拟无人机已归位至原点 (0, 0, 0)', en: 'Simulated drone reset to origin (0, 0, 0)' },
+        'info',
+      );
+    }
+  }
+
+  async function simulateProgram(overrideStartBlock = null) {
+    if (simulating && !overrideStartBlock) {
+      stopSimulation();
+      return;
+    }
+    if (simulating && overrideStartBlock) {
+      stopSimulation(true);
+    }
+    if (state.isExecuting.value) {
+      showStatus(
+        { zh: '真机程序正在运行中，请先停止', en: 'Real flight is running; stop it first' },
+        'warning',
+      );
+      return;
+    }
+
+    const workspace = editor.blocklyWorkspace.value;
+    if (!workspace) return;
+
+    let nextBlock = overrideStartBlock;
+    if (!nextBlock) {
+      const runStack = workspace
+        .getTopBlocks(true)
+        .find((b) => b.type === 'drone_when_run_clicked');
+      if (!runStack) {
+        showStatus(t('status.noRunBlockFound'), 'warning');
+        return;
+      }
+      nextBlock = runStack.getNextBlock();
+      if (!nextBlock) {
+        showStatus(t('status.noRunnableBlocks'), 'info');
+        return;
+      }
+    }
+
+    javascriptGenerator.init(workspace);
+    javascriptGenerator.STATEMENT_PREFIX = 'await stepGate(%1, __readVars());\n';
+    javascriptGenerator.INFINITE_LOOP_TRAP = 'await checkLoop();\n';
+    for (const block of workspace.getTopBlocks(false)) {
+      if (
+        block.type === 'procedures_defnoreturn' ||
+        block.type === 'procedures_defreturn'
+      ) {
+        javascriptGenerator.blockToCode(block);
+      }
+    }
+    const code = javascriptGenerator.finish(
+      javascriptGenerator.blockToCode(nextBlock),
+    );
+    const varReader = buildVarReader(workspace);
+    if (!code.trim()) return;
+
+    const run = new AbortController();
+    activeRun = run;
+    simulating = true;
+    paused = false;
+    stepCredits = 0;
+    state.updateVariables?.([]);
+    activeCommand = locale.value === 'zh-CN' ? '飞控自检中…' : 'Pre-flight check…';
+
+    // Exact 1:1 firmware state (meters, degrees, cm/s)
+    let x = 0;
+    let y = 0;
+    let alt = 0;
+    let yaw = 0;
+    let voltage = 4.02;
+    let flyspeedCm = FW.DEFAULT_SPEED_CM; // 30 cm/s exact default from pzstudio_unpack.cpp!
+    let airborne = false;
+    let warnedNotAirborne = false;
+
+    state.updateSensorData({
+      voltage,
+      laserHeight: 0,
+      pressureAltitude: 0,
+      opticalFlowX: 0,
+      opticalFlowY: 0,
+      gyroZ: 0,
+      simPitch: 0,
+      simRoll: 0,
+      simSpeed: 0,
+      ledR: 14,
+      ledG: 165,
+      ledB: 233,
+    });
+    update();
+
+    showStatus(
+      {
+        zh: `开始 1:1 三维试飞（默认速度 ${flyspeedCm}cm/s，可在3D视图调节倍速）`,
+        en: `Starting 1:1 3D flight simulation (default ${flyspeedCm}cm/s)`,
+      },
+      'info',
+    );
+
+    const checkActive = () => {
+      if (run.signal.aborted || !simulating) {
+        throw new Error('Simulation stopped');
+      }
+    };
+
+    let lastYield = performance.now();
+    const checkLoop = async () => {
+      checkActive();
+      if (performance.now() - lastYield >= 16) {
+        await sleepSimSeconds(0.001, run.signal);
+        lastYield = performance.now();
+        checkActive();
+      }
+    };
+
+    const stepGate = async (id, varsSnapshot, isEnd = false) => {
+      checkActive();
+      if (Array.isArray(varsSnapshot)) {
+        state.updateVariables?.(varsSnapshot);
+      }
+      if (isEnd) return;
+      if (!run.signal.aborted && workspace) {
+        workspace.highlightBlock(id);
+      }
+      await waitWhilePaused(run.signal);
+      checkActive();
+    };
+
+    const executeSimCommand = async (blockId, params = {}) => {
+      checkActive();
+      const def = editor.droneBlockDefinitions.find((b) => b.id === blockId);
+      const label = def ? t(def.nameKey) : blockId;
+      const isZh = locale.value === 'zh-CN';
+
+      switch (blockId) {
+        case 'unlock_drone': {
+          activeCommand = isZh ? '解锁怠速' : 'Armed Idle';
+          showStatus(isZh ? '[1:1模拟] 电机解锁怠速中…' : '[1:1 Sim] Motors armed idle…', 'info');
+          update();
+          await sleepSimSeconds(0.8, run.signal);
+          break;
+        }
+        case 'take_off': {
+          const rawCm = Math.max(0, Number(params.HEIGHT) || 100);
+          const clampedM = Math.min(FW.MAX_HEIGHT_M, rawCm / 100);
+          if (rawCm / 100 > FW.MAX_HEIGHT_M) {
+            showStatus(
+              isZh
+                ? `飞控限高保护：目标 ${rawCm}cm 超出最大高度 300cm，已限制至 3.00m`
+                : `Ceiling limit: ${rawCm}cm clamped to firmware maxHeight 300cm`,
+              'warning',
+            );
+          }
+          activeCommand = isZh
+            ? `起飞 ${(clampedM * 100).toFixed(0)}cm`
+            : `Take Off ${(clampedM * 100).toFixed(0)}cm`;
+          showStatus(
+            isZh
+              ? `[1:1模拟] 解锁起飞至 ${(clampedM * 100).toFixed(0)} cm (速度 ${FW.TAKEOFF_VEL_CM}cm/s)`
+              : `[1:1 Sim] Taking off to ${(clampedM * 100).toFixed(0)} cm`,
+            'info',
+          );
+          // Realistic 0.5s motor spool-up before liftoff
+          await sleepSimSeconds(0.5, run.signal);
+          airborne = true;
+          const startAlt = alt;
+          const deltaAlt = clampedM - startAlt;
+          const startVolt = voltage;
+          await runLinearProfile({
+            distance: Math.abs(deltaAlt),
+            maxSpeed: FW.TAKEOFF_VEL_CM / 100,
+            accel: FW.MAX_AUTO_ACC_UP_CM / 100,
+            signal: run.signal,
+            onStep: (frac, v) => {
+              const curAlt = startAlt + deltaAlt * frac;
+              state.updateSensorData({
+                laserHeight: curAlt,
+                pressureAltitude: curAlt,
+                simSpeed: v,
+                voltage: Math.max(3.58, startVolt - 0.025 * frac),
+              });
+            },
+          });
+          alt = clampedM;
+          voltage = Math.max(3.58, startVolt - 0.025);
+          break;
+        }
+        case 'land_drone':
+        case 'emergency_stop': {
+          const isEmergency = blockId === 'emergency_stop';
+          const landVelCm = isEmergency
+            ? FW.EMERGENCY_LAND_VEL_CM
+            : Math.max(10, Math.min(FW.MAX_AUTO_VEL_Z_CM, Number(params.SPEED) || 30));
+          activeCommand = isZh
+            ? `${label} (${landVelCm}cm/s)`
+            : `${label} (${landVelCm}cm/s)`;
+          showStatus(
+            isZh
+              ? `[1:1模拟] ${label}中 (下降速度 ${landVelCm}cm/s)`
+              : `[1:1 Sim] ${label} (${landVelCm}cm/s)`,
+            isEmergency ? 'warning' : 'info',
+          );
+          const startAlt = alt;
+          await runLinearProfile({
+            distance: startAlt,
+            maxSpeed: landVelCm / 100,
+            accel: FW.MAX_AUTO_ACC_DOWN_CM / 100,
+            signal: run.signal,
+            onStep: (frac, v) => {
+              const curAlt = Math.max(0, startAlt * (1 - frac));
+              state.updateSensorData({
+                laserHeight: curAlt,
+                pressureAltitude: curAlt,
+                simSpeed: v,
+              });
+            },
+          });
+          alt = 0;
+          airborne = false;
+          state.updateSensorData({ laserHeight: 0, pressureAltitude: 0, simSpeed: 0 });
+          break;
+        }
+        case 'fly_direction': {
+          const dir = String(params.DIRECTION || 'forward');
+          const rawDistCm = Math.max(0, Number(params.DISTANCE) || 50);
+          if (rawDistCm > FW.UINT16_MAX_CM) {
+            showStatus(
+              isZh
+                ? `提示：${rawDistCm}cm 超出飞控单次指令 uint16 上限 (65535cm)，模拟将按真实 ${ (rawDistCm / 100).toFixed(1) }m 飞行，真机请分段执行`
+                : `Note: ${rawDistCm}cm exceeds uint16 max (65535cm); simulating full ${(rawDistCm / 100).toFixed(1)}m`,
+              'warning',
+            );
+          }
+          const distM = rawDistCm / 100;
+          const rad = (yaw * Math.PI) / 180;
+
+          if (dir === 'up' || dir === 'down') {
+            const targetAlt =
+              dir === 'up'
+                ? Math.min(FW.MAX_HEIGHT_M, alt + distM)
+                : Math.max(0.1, alt - distM);
+            if (dir === 'up' && alt + distM > FW.MAX_HEIGHT_M) {
+              showStatus(
+                isZh
+                  ? '已触及飞控最大安全高度 300cm (3.00m)'
+                  : 'Reached firmware maxHeight ceiling (3.00m)',
+                'warning',
+              );
+            }
+            const velZ = Math.min(FW.MAX_AUTO_VEL_Z_CM, flyspeedCm) / 100;
+            const accZ =
+              (dir === 'up' ? FW.MAX_AUTO_ACC_UP_CM : FW.MAX_AUTO_ACC_DOWN_CM) /
+              100;
+            const startAlt = alt;
+            const actualDelta = targetAlt - startAlt;
+            activeCommand = isZh
+              ? `${t(`blockly.${dir}`)} ${(Math.abs(actualDelta) * 100).toFixed(0)}cm`
+              : `${dir} ${(Math.abs(actualDelta) * 100).toFixed(0)}cm`;
+            showStatus(
+              isZh
+                ? `[1:1模拟] ${t(`blockly.${dir}`)} ${(Math.abs(actualDelta) * 100).toFixed(0)} cm (速度 ${(velZ * 100).toFixed(0)}cm/s)`
+                : `[1:1 Sim] ${dir} ${(Math.abs(actualDelta) * 100).toFixed(0)} cm`,
+              'info',
+            );
+            await runLinearProfile({
+              distance: Math.abs(actualDelta),
+              maxSpeed: velZ,
+              accel: accZ,
+              signal: run.signal,
+              onStep: (frac, v) => {
+                const curAlt = startAlt + actualDelta * frac;
+                state.updateSensorData({
+                  laserHeight: curAlt,
+                  pressureAltitude: curAlt,
+                  simSpeed: v,
+                });
+              },
+            });
+            alt = targetAlt;
+          } else {
+            if (!airborne && !warnedNotAirborne) {
+              warnedNotAirborne = true;
+              showStatus(
+                isZh
+                  ? '提示：未先执行「起飞」，真机必须先起飞才能水平移动（模拟将继续按 1:1 演示距离）'
+                  : 'Tip: No "Take Off" block yet — real drone must take off first (continuing 1:1 distance demo)',
+                'warning',
+              );
+            }
+            // Horizontal flight: ZERO artificial arena clamping! 800cm = 8.00m, 80000cm = 800.00m!
+            let dx = 0;
+            let dy = 0;
+            let pitchSign = 0;
+            let rollSign = 0;
+            if (dir === 'forward') {
+              dx = Math.sin(rad) * distM;
+              dy = Math.cos(rad) * distM;
+              pitchSign = -1; // nose pitches down
+            } else if (dir === 'backward') {
+              dx = -Math.sin(rad) * distM;
+              dy = -Math.cos(rad) * distM;
+              pitchSign = 1;
+            } else if (dir === 'right') {
+              dx = Math.cos(rad) * distM;
+              dy = -Math.sin(rad) * distM;
+              rollSign = 1;
+            } else if (dir === 'left') {
+              dx = -Math.cos(rad) * distM;
+              dy = Math.sin(rad) * distM;
+              rollSign = -1;
+            }
+
+            const velXY = Math.min(FW.MAX_AUTO_VEL_XY_CM, flyspeedCm) / 100;
+            const accXY = FW.MAX_AUTO_ACC_XY_CM / 100;
+            const estTime =
+              distM <= (velXY * velXY) / accXY
+                ? 2 * Math.sqrt(distM / accXY)
+                : distM / velXY + velXY / accXY;
+
+            activeCommand = isZh
+              ? `${t(`blockly.${dir}`)} ${rawDistCm >= 1000 ? `${distM.toFixed(1)}m` : `${rawDistCm.toFixed(0)}cm`}`
+              : `${dir} ${distM.toFixed(2)}m`;
+            showStatus(
+              isZh
+                ? `[1:1模拟] ${t(`blockly.${dir}`)} ${rawDistCm.toFixed(0)}cm (${distM.toFixed(2)}m) · 速度 ${flyspeedCm}cm/s · 预计 ${estTime.toFixed(1)}s`
+                : `[1:1 Sim] ${dir} ${distM.toFixed(2)}m @ ${flyspeedCm}cm/s (~${estTime.toFixed(1)}s)`,
+              'info',
+            );
+
+            const startX = x;
+            const startY = y;
+            const startVolt = voltage;
+            await runLinearProfile({
+              distance: distM,
+              maxSpeed: velXY,
+              accel: accXY,
+              signal: run.signal,
+              onStep: (frac, v, a) => {
+                // Realistic quadcopter tilt = accel tilt + aerodynamic drag trim tilt
+                const accelTilt =
+                  (Math.atan2(a, FW.GRAVITY_M_S2) * 180) / Math.PI;
+                const dragTrim = v * 3.5; // realistic gentle lean during steady cruise
+                const lean = Math.max(
+                  -FW.MAX_LEAN_DEG,
+                  Math.min(FW.MAX_LEAN_DEG, accelTilt * 0.75 + dragTrim),
+                );
+                state.updateSensorData({
+                  opticalFlowX: startX + dx * frac,
+                  opticalFlowY: startY + dy * frac,
+                  simPitch: pitchSign * lean,
+                  simRoll: rollSign * lean,
+                  simSpeed: v,
+                  voltage: Math.max(3.56, startVolt - Math.min(0.08, distM * 0.002) * frac),
+                });
+              },
+            });
+            x = startX + dx;
+            y = startY + dy;
+            voltage = Math.max(3.56, startVolt - Math.min(0.08, distM * 0.002));
+          }
+          break;
+        }
+        case 'rotate_drone': {
+          const dir = String(params.DIRECTION || 'clockwise');
+          const angle = Math.abs(Number(params.ANGLE) || 90);
+          const sign = dir === 'counterclockwise' ? -1 : 1;
+          activeCommand = isZh
+            ? `${sign < 0 ? '逆时针' : '顺时针'} ${angle}°`
+            : `Rotate ${angle}°`;
+          showStatus(
+            isZh
+              ? `[1:1模拟] ${sign < 0 ? '逆时针' : '顺时针'}旋转 ${angle}° (${FW.YAW_RATE_DEG_S}°/s)`
+              : `[1:1 Sim] Rotate ${dir} ${angle}° (${FW.YAW_RATE_DEG_S}°/s)`,
+            'info',
+          );
+          const startYaw = yaw;
+          await runLinearProfile({
+            distance: angle,
+            maxSpeed: FW.YAW_RATE_DEG_S,
+            accel: FW.YAW_ACC_DEG_S2,
+            signal: run.signal,
+            onStep: (frac) => {
+              state.updateSensorData({
+                gyroZ: startYaw + sign * angle * frac,
+                simPitch: 0,
+                simRoll: 0,
+                simSpeed: 0,
+              });
+            },
+          });
+          yaw = (((startYaw + sign * angle) % 360) + 360) % 360;
+          state.updateSensorData({ gyroZ: yaw });
+          break;
+        }
+        case 'wait': {
+          const sec = Math.max(0, Number(params.DURATION) || 0);
+          activeCommand = isZh ? `悬停 ${sec}s` : `Hover ${sec}s`;
+          showStatus(
+            isZh ? `[1:1模拟] 悬停等待 ${sec} 秒` : `[1:1 Sim] Hovering ${sec}s`,
+            'info',
+          );
+          state.updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+          update();
+          await sleepSimSeconds(sec, run.signal);
+          break;
+        }
+        case 'set_flight_speed': {
+          flyspeedCm = Math.max(
+            5,
+            Math.min(FW.MAX_AUTO_VEL_XY_CM, Number(params.SPEED) || FW.DEFAULT_SPEED_CM),
+          );
+          activeCommand = isZh ? `速度 ${flyspeedCm}cm/s` : `Speed ${flyspeedCm}cm/s`;
+          showStatus(
+            isZh
+              ? `[1:1模拟] 飞控速度已设为 ${flyspeedCm} cm/s (${(flyspeedCm / 100).toFixed(2)} m/s)`
+              : `[1:1 Sim] Flight speed set to ${flyspeedCm} cm/s`,
+            'info',
+          );
+          update();
+          await sleepSimSeconds(0.15, run.signal);
+          break;
+        }
+        case 'set_aircraft_light_rgb': {
+          const r = Math.max(0, Math.min(255, Number(params.R) || 0));
+          const g = Math.max(0, Math.min(255, Number(params.G) || 0));
+          const b = Math.max(0, Math.min(255, Number(params.B) || 0));
+          activeCommand = `RGB(${r},${g},${b})`;
+          state.updateSensorData({ ledR: r, ledG: g, ledB: b });
+          showStatus(
+            isZh
+              ? `[1:1模拟] 机载大灯切换为 RGB(${r}, ${g}, ${b})`
+              : `[1:1 Sim] LED set to RGB(${r}, ${g}, ${b})`,
+            'info',
+          );
+          await sleepSimSeconds(0.2, run.signal);
+          break;
+        }
+        default: {
+          activeCommand = label;
+          showStatus(
+            isZh ? `[1:1模拟] 执行 ${label}` : `[1:1 Sim] Execute ${label}`,
+            'info',
+          );
+          update();
+          await sleepSimSeconds(0.3, run.signal);
+          break;
+        }
+      }
+      checkActive();
+    };
+
+    try {
+      const asyncFunc = new Function(
+        'executeCommand',
+        'stepGate',
+        'sensors',
+        'checkLoop',
+        `return (async () => { const __readVars = ${varReader}; ${code}\nawait stepGate(null, __readVars(), true); })();`,
+      );
+      await asyncFunc(executeSimCommand, stepGate, state.sensorData, checkLoop);
+      if (simulating && !run.signal.aborted) {
+        const distFromHome = Math.hypot(x, y);
+        showStatus(
+          {
+            zh: `1:1 模拟试飞完成（最终坐标 ${x.toFixed(2)}m, ${y.toFixed(2)}m，距起飞点 ${distFromHome.toFixed(2)}m）`,
+            en: `1:1 flight simulation completed (Home dist ${distFromHome.toFixed(2)}m)`,
+          },
+          'success',
+        );
+      }
+    } catch (error) {
+      if (!String(error?.message || '').includes('Simulation stopped')) {
+        showStatus(
+          { zh: `模拟执行出错: ${error.message}`, en: `Simulation error: ${error.message}` },
+          'error',
+        );
+      }
+    } finally {
+      if (activeRun === run) {
+        activeRun = null;
+        simulating = false;
+        paused = false;
+        stepCredits = 0;
+        flushPauseWaiters();
+        activeCommand = '';
+        state.updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+        workspace.highlightBlock(null);
+        update();
+      }
+    }
+  }
+
+  return {
+    isSimulating,
+    isPaused,
+    getActiveCommand,
+    getTimeScale,
+    setTimeScale,
+    simulateProgram,
+    stopSimulation,
+    pauseSimulation,
+    resumeSimulation,
+    stepSimulation,
+    resetSimulator,
+  };
+}

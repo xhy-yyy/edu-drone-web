@@ -1,0 +1,263 @@
+export default {
+  // Navigation menu
+  nav: {
+    file: '文件',
+    edit: '编辑',
+    tutorial: '教程'
+  },
+
+  // File menu
+  file: {
+    openFromComputer: '从电脑中打开',
+    saveToComputer: '保存到电脑'
+  },
+
+  // Edit menu
+  edit: {
+    clear: '清空'
+  },
+
+  // Connection status
+  connection: {
+    notConnected: '未连接',
+    bluetooth: '蓝牙'
+  },
+
+  // Control buttons
+  controls: {
+    stopProgram: '停止程序',
+    startProgram: '开始运行',
+    emergencyStop: '急停'
+  },
+
+  // Stage panel
+  stage: {
+    dragSensorBlocks: '将传感器积木拖到编程区',
+    viewDroneStatus: '以在此处查看无人机状态'
+  },
+
+  // Drone panel
+  drone: {
+    title: '无人机',
+    name: '名称',
+    display: '显示',
+    size: '大小',
+    direction: '方向'
+  },
+
+  // Console
+  console: {
+    title: '控制台日志',
+    logsWillShow: '日志将在这里显示',
+    filterTooltip: '过滤字节数据',
+    clearTooltip: '清空控制台'
+  },
+
+  // Bluetooth panel
+  bluetooth: {
+    title: '蓝牙设备',
+    searching: '搜索中...',
+    searchDevices: '搜索设备',
+    discoveredDevices: '发现的设备',
+    noDevicesFound: '还没有发现设备',
+    searchNearbyDrones: '点击上方按钮搜索附近的无人机',
+    disconnect: '断开连接',
+    connect: '连接'
+  },
+
+  // Status messages
+  status: {
+    emergencyLandingComplete: '紧急降落完成',
+    sendingEmergencyStop: '发送急停指令...',
+    emergencyStopComplete: '急停降落完成',
+    emergencyStopFailed: '急停失败',
+    blockComplete: '完成',
+    blockEmergencyComplete: '紧急执行完成',
+    blockExecutionComplete: '执行完成',
+    moduleGroupComplete: '模块组执行完成',
+    programComplete: '程序执行完成',
+    stoppingProgram: '停止程序执行...',
+    programStopped: '程序执行已停止',
+    programInterrupted: '程序执行被中断',
+    noRunBlockFound: '没有找到 "当▶️被点击时" 积木',
+    noRunnableBlocks: '请在运行事件下连接要执行的积木',
+    sendingPhotoCommand: '发送拍照指令...',
+    connectBluetoothFirst: '请先连接蓝牙',
+    programStarting: '程序开始执行...'
+  },
+
+  // Console logs
+  logs: {
+    workspaceBlocksChanged: '工作区块数量变化',
+    sensorDataChanged: '传感器数据变化，更新显示',
+    sensorBlocksChanged: '传感器块变化',
+    connectingDevice: '开始连接设备',
+    bufferMonitoring: '启动缓冲区监控',
+    bluetoothSending: '蓝牙发送',
+    preparingSend: '准备发送',
+    description: '描述',
+    data: '数据',
+    parsing: '解析',
+    sending: '正在发送',
+    sendComplete: '发送完成',
+    sendFailed: '发送失败',
+    twoPhaseResponse: '两阶段响应',
+    firstPhaseComplete: '第一阶段完成，指令已发送，等待第二阶段（无超时）',
+    receivedInitialConfirm: '收到初步确认，继续等待完成信号',
+    executionComplete: '执行完成',
+    receivedSecondPhase: '收到第二阶段完成',
+    resolvingTwoPhase: '执行完成，正在 resolve',
+    ignoringExtraSignal: '收到一个额外的完成信号，已忽略',
+    droneAutonomousCommand: '收到无人机自主执行的指令完成信号',
+    imageTransferComplete: '处理图片传输完成信号失败',
+    clearHighlight: '每个指令执行完成后清除高亮',
+    ensureClearHighlight: '确保在执行完成后清除所有高亮',
+    moduleGroupClick: '模块组点击',
+    sendingEmergencyReset: '发送急停指令重置无人机状态',
+    droneResetComplete: '无人机状态重置完成',
+    emergencyCommandFailed: '急停指令发送失败，继续执行',
+    imageConfirmFailed: '发送图片确认失败',
+    waitingEmergencyComplete: '等待急停指令处理完成'
+  },
+
+  // Language selector
+  language: {
+    chinese: '中文(简体)',
+    english: 'English',
+    selectLanguage: '选择语言'
+  },
+
+  // Blockly module
+  blockly: {
+    // Categories
+    events: '事件',
+    droneActions: '无人机动作',
+    droneSettings: '无人机设置',
+    control: '控制',
+    sensors: '传感器',
+    logic: '逻辑',
+    loops: '循环',
+    math: '数学',
+    variables: '变量',
+    functions: '函数',
+
+    // Messages
+    confirmClear: '确定要清空所有积木吗？',
+    filename: '无人机程序',
+
+    // Error messages
+    containerNotFound: '容器未找到',
+    saveFileFailed: '保存到文件失败',
+    parseFileFailed: '解析或加载文件失败',
+    openDialogFailed: '打开文件对话框失败',
+
+    // Block names - Actions
+    takeOff: '起飞',
+    landDrone: '降落',
+    emergencyStop: '急停',
+    flyDirection: '移动',
+    rotateDrone: '旋转',
+    unlockDrone: '无人机解锁怠速',
+    wait: '等待',
+
+    // Block names - Settings
+    setFlightSpeed: '设置速度',
+    switchOpenMvMode: '切换OpenMV模式',
+    switchPrevOpenMvMode: '切换前OpenMV模式',
+    setAircraftLightRgb: '设置飞机大灯RGB',
+    setProgrammingStationTag: '设置编程台定点标签',
+    setLineFollowingLabThreshold: '设置巡线LAB阈值',
+    setProgrammingStationTakeoffHeight: '设置编程台起飞高度',
+
+    // Block names - Events
+    whenRunClicked: '当▶️被点击时',
+    whenKeyPressed: '当按下',
+    whenClicked: '当此模块组被点击时',
+
+    // Block names - Sensors
+    sensorVoltage: '无人机电压 (V)',
+    sensorPressureAltitude: '气压高度 (m)',
+    sensorOpticalFlowX: '光流X',
+    sensorOpticalFlowY: '光流Y',
+    sensorLaserHeight: '定高激光 (m)',
+    sensorObstacleLaser: '避障激光 (m)',
+    sensorAccelX: '加速度计 X',
+    sensorAccelY: '加速度计 Y',
+    sensorAccelZ: '加速度计 Z',
+    sensorGyroX: '陀螺仪 X',
+    sensorGyroY: '陀螺仪 Y',
+    sensorGyroZ: '陀螺仪 Z',
+    sensorOffsetX: 'X偏移',
+    sensorOffsetY: 'Y偏移',
+    sensorQrCodeId: '二维码ID',
+
+    // Input labels
+    height: '高度 (cm)',
+    distance: '距离 (cm)',
+    speed: '速度',
+    direction: '方向',
+    angle: '角度 (°)',
+    duration: '时长 (秒)',
+    speedRange: '速度 (1-100)',
+    mode: '模式',
+    rValue: 'R值 (0-255)',
+    gValue: 'G值 (0-255)',
+    bValue: 'B值 (0-255)',
+    xOffset: 'X偏移',
+    yOffset: 'Y偏移',
+    offsetType: '偏移类型',
+    dataByte1: '数据字节1',
+    dataByte2: '数据字节2',
+    dataByte3: '数据字节3',
+    dataByte4: '数据字节4',
+
+    // Direction options
+    forward: '前进',
+    backward: '后退',
+    left: '左移',
+    right: '右移',
+    up: '上升',
+    down: '下降',
+    clockwise: '顺时针',
+    counterclockwise: '逆时针',
+
+    // OpenMV mode options
+    normal: '常规',
+    qrCode: '二维码',
+    colorPositioning: '颜色定位',
+    lineFollowing: '循线',
+    specialMarker: '特殊标志',
+    colorRecognition: '颜色识别',
+    colorDetection: '颜色检测',
+
+    // Direction options for line following
+    front: '前',
+    back: '后',
+
+    // Direction options for distance offset
+    frontBackDirection: '前后方向',
+    leftRightDirection: '左右方向',
+    offsetLong: '偏长',
+    offsetShort: '偏短',
+
+    // Key options
+    space: '空格',
+    upArrow: '↑ 上箭头',
+    downArrow: '↓ 下箭头',
+    leftArrow: '← 左箭头',
+    rightArrow: '→ 右箭头',
+
+    // Additional block names
+    takePhotoSaveCDrive: '拍照保存到C盘',
+    fixedPointCurrentTagHeight: '定点当前标签高度',
+    lineFollowingFlight: '循线飞行',
+    stopLineFollowing: '巡线停止',
+    dataResponseAcknowledgment: '收到数据应答',
+    droneQrCodeCalibration: '无人机二维码校准',
+    qrCodeCalibrationOffset: '二维码校准偏移',
+    distanceOffset: '距离偏移',
+    controlDroneServo: '控制无人机舵机',
+    emitInfraredData: '发射红外数据',
+    fixedPointCurrentPositionHeight: '定点当前位置高度'
+  }
+}

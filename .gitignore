@@ -1,0 +1,49 @@
+# Flutter / Dart build & tool artifacts
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+dist/
+android/local.properties
+*.iml
+
+# Node / Blockly editor
+node_modules/
+npm-debug.log*
+
+# Keil MDK (STM32 firmware) build outputs (keep Objects/*.sct)
+*.o
+*.d
+*.crf
+*.dep
+*.axf
+*.lnp
+*.htm
+*.hex
+*.iex
+*.map
+*.lst
+*.uvguix.*
+Listings/
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Release archives
+*.zip
+*.rar
+*.7z
+*.apk
+*.exe
+
+# Local change/fix logs (do not upload)
+*_FIXES.md
+UI_UPGRADE_*.md
+EDU_PATCH.md
