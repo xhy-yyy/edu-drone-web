@@ -404,8 +404,23 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     try {
       showStatus('🔋 检查电压...', 'info');
       logCommunication('SENT', null, 'Requesting Sensor Data for Voltage Check');
+      const freshPacket = new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          if (sensorPromiseResolver.value?.timer === timer) {
+            sensorPromiseResolver.value = null;
+          }
+          resolve(sensorData);
+        }, 1500);
+        sensorPromiseResolver.value = {
+          timer,
+          resolve: (data) => {
+            clearTimeout(timer);
+            resolve(data);
+          },
+        };
+      });
       await DroneProtocol.requestSensorData();
-      await new Promise(resolve => setTimeout(resolve, 500));
+      await freshPacket;
       const voltage = sensorData.voltage;
       if (voltage < MIN_VOLTAGE_TAKEOFF) {
         showStatus(`❌ 电压不足！当前电压: ${voltage.toFixed(2)}V，最低要求: ${MIN_VOLTAGE_TAKEOFF}V`, 'error');
@@ -443,8 +458,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       }
       setIsExecuting(false);
       updateFlightStatus({ isLanding: true });
-      logCommunication('SENT', null, `Emergency Landing Command. Reason: ${reason}`);
-      await DroneProtocol.emergencyStop();
+      logCommunication('SENT', null, `Auto-Land Command (0x2F). Reason: ${reason}`);
+      // 安全修复：低电量/异常自动降落必须发送 0x2F 普通降落，绝不发送 0xF4 空中直接断桨！
+      await DroneProtocol.landDrone(30);
       setTimeout(() => {
         updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
         currentCommandPriority = COMMAND_PRIORITY.NORMAL;
@@ -550,6 +566,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
           stage1Completed = true;
           clearTimeout(stage1Timer);
           stage1Timer = null;
+          // 飞控已确认收到指令(0x00)并正在执行，取消 10s 无响应保护定时器，避免长距离飞行(>3m)被误判超时
+          resetAutoLandTimer();
           console.log(`[两阶段响应] ${blockId} 第一阶段完成，指令已发送，等待第二阶段...`);
           if (blockId === 'unlock_drone') {
             showStatus('飞控已收到解锁指令(0x00)，等待飞控自检通过并启动电机(0x01)...', 'info');
@@ -1067,7 +1085,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     const logDescription = `Command: ${t(blockDef.nameKey)}, Params: ${JSON.stringify(params || {})}`;
     const settingDescription = `Setting: ${t(blockDef.nameKey)}, Params: ${JSON.stringify(params || {})}`;
 
-    if (blockDef.category === '动作' || blockDef.id === 'wait') {
+    if (blockDef.category === '动作' || blockDef.id === 'wait' || blockDef.id === 'drone_qr_code_calibration') {
       let waitPromise;
       if (blockDef.id === 'wait') {
         const waitTime = Math.max(0, Number(commandArgs[0]) || 0) * 1000;

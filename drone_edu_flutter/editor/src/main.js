@@ -23,7 +23,9 @@ function mount(container, onEvent, platform = {}) {
       if (!active) return;
       emit('telemetry', {
         readings: state.sensorData,
-        simCommand: simulator.getActiveCommand(),
+        simCommand: simulator.isSimulating()
+          ? simulator.getActiveCommand()
+          : state.executionStatus.currentCommand,
         variables: state.variables,
       });
     });
@@ -56,7 +58,9 @@ function mount(container, onEvent, platform = {}) {
         executing: state.isExecuting.value,
         simulating: simulator.isSimulating(),
         paused: simulator.isPaused() || execution.isPaused(),
-        simCommand: simulator.getActiveCommand(),
+        simCommand: simulator.isSimulating()
+          ? simulator.getActiveCommand()
+          : state.executionStatus.currentCommand,
         simTimeScale: simulator.getTimeScale(),
         blockCount: blocks.length,
         canUndo: editor.canUndo(),
@@ -103,6 +107,7 @@ function mount(container, onEvent, platform = {}) {
     },
     updateExecutionStatus(values) {
       Object.assign(state.executionStatus, values);
+      emitTelemetry();
     },
     updateFlightStatus(values) {
       Object.assign(state.flightStatus, values);
@@ -173,8 +178,10 @@ function mount(container, onEvent, platform = {}) {
       return;
     }
 
+    let seenUnlock = Boolean(state.flightStatus.isArmed);
     let seenTakeoff = false;
     let seenLand = false;
+    let warnedTakeoffBeforeUnlock = false;
     let warnedMoveBeforeTakeoff = false;
     let warnedCeiling = false;
     let warnedUint16 = false;
@@ -183,7 +190,18 @@ function mount(container, onEvent, platform = {}) {
     const visit = (blk) => {
       let cur = blk;
       while (cur) {
-        if (cur.type === 'drone_take_off') {
+        if (cur.type === 'drone_unlock_drone') {
+          seenUnlock = true;
+        } else if (cur.type === 'drone_take_off') {
+          if (!seenUnlock && !warnedTakeoffBeforeUnlock) {
+            warnedTakeoffBeforeUnlock = true;
+            issues.push({
+              severity: 'warning',
+              message: isZh
+                ? '「起飞」之前未检测到「无人机解锁怠速」，真机需先解锁进入飞行模式才能起飞'
+                : '"Take Off" appears before "Unlock Drone". Real drone must arm first.',
+            });
+          }
           seenTakeoff = true;
           const h = readNumericInput(cur, 'HEIGHT');
           if (h !== null && h > 300 && !warnedCeiling) {

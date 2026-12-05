@@ -298,7 +298,9 @@ class WorkspaceController extends ChangeNotifier {
     _lastTrackX = x;
     _lastTrackY = y;
     _lastTrackZ = z;
-    _updateMissionSensors(x, y, z);
+    if (simulating) {
+      _updateMissionSensors(x, y, z);
+    }
 
     if (flightTrail.isEmpty) {
       flightTrail.add(FlightPoint3D(x, y, z));

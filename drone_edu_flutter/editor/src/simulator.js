@@ -385,6 +385,7 @@ export function createSimulator(state, editor, showStatus, update) {
       voltage,
       laserHeight: 0,
       pressureAltitude: 0,
+      obstacleLaser: 2.0,
       opticalFlowX: 0,
       opticalFlowY: 0,
       gyroZ: 0,
@@ -741,6 +742,30 @@ export function createSimulator(state, editor, showStatus, update) {
             'info',
           );
           await sleepSimSeconds(0.2, run.signal);
+          break;
+        }
+        case 'fixed_point_current_tag_height':
+        case 'fixed_point_current_position_height': {
+          const targetCm = Math.max(0, Math.min(300, Number(params.HEIGHT) || 100));
+          const targetM = targetCm / 100;
+          const startAlt = alt;
+          activeCommand = isZh ? `定高 ${targetCm.toFixed(0)}cm` : `Hold ${targetCm.toFixed(0)}cm`;
+          showStatus(
+            isZh ? `[1:1模拟] ${label} ${targetCm.toFixed(0)}cm` : `[1:1 Sim] ${label} ${targetCm.toFixed(0)}cm`,
+            'info',
+          );
+          await runLinearProfile({
+            distance: Math.abs(targetM - startAlt),
+            maxSpeed: FW.TAKEOFF_VEL_CM / 100,
+            accel: FW.MAX_AUTO_ACC_UP_CM / 100,
+            signal: run.signal,
+            onStep: (frac, v) => {
+              const curAlt = startAlt + (targetM - startAlt) * frac;
+              updateSimData({ laserHeight: curAlt, pressureAltitude: curAlt, simSpeed: v });
+            },
+          });
+          alt = targetM;
+          updateSimData({ laserHeight: alt, pressureAltitude: alt, simSpeed: 0 });
           break;
         }
         default: {

@@ -17,6 +17,12 @@ function calculateChecksum(data) {
   return sum & 0xFF;
 }
 
+function clampUint16(value, fallback = 0) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(65535, Math.round(n)));
+}
+
 async function writeCharacteristicBytes(characteristic, data) {
   const props = characteristic.properties;
   if (props?.writeWithoutResponse && typeof characteristic.writeValueWithoutResponse === 'function') {
@@ -74,18 +80,20 @@ export async function sendRawBluetoothData(data) {
 
 // 修复：起飞指令 - 高度2字节在字节3-4位置
 export async function takeOff(heightCm) {
+  const h = clampUint16(heightCm, 100);
   const data = new Uint8Array(16);
-  data.set([0xAA, 0xFA, 0x22, (heightCm >> 8) & 0xFF, heightCm & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data.set([0xAA, 0xFA, 0x22, (h >> 8) & 0xFF, h & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `起飞指令 - 高度: ${heightCm}cm`);
+  return sendBluetoothData(data, `起飞指令 - 高度: ${h}cm`);
 }
 
 // 修复：降落指令 - 只支持普通降落，速度2字节在字节3-4位置
 export async function landDrone(speed = 30) {
+  const s = clampUint16(speed, 30);
   const data = new Uint8Array(16);
-  data.set([0xAA, 0xFA, 0x2F, (speed >> 8) & 0xFF, speed & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data.set([0xAA, 0xFA, 0x2F, (s >> 8) & 0xFF, s & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `普通降落指令 - 速度: ${speed}`);
+  return sendBluetoothData(data, `普通降落指令 - 速度: ${s}`);
 }
 
 // 新增：急停指令 - 使用正确的0xF4命令码
@@ -99,19 +107,21 @@ export async function emergencyStop() {
 // 修复：移动指令 - 距离2字节在字节4-5位置
 export async function flyDirection(direction, distanceCm) {
   const directionCodes = { 'up': 0x01, 'down': 0x02, 'forward': 0x03, 'backward': 0x04, 'left': 0x05, 'right': 0x06 };
+  const dist = clampUint16(distanceCm, 0);
   const data = new Uint8Array(16);
-  data.set([0xAA, 0xFA, 0x23, directionCodes[direction], (distanceCm >> 8) & 0xFF, distanceCm & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data.set([0xAA, 0xFA, 0x23, directionCodes[direction] ?? 0x03, (dist >> 8) & 0xFF, dist & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `移动指令 - 方向: ${direction}, 距离: ${distanceCm}cm`);
+  return sendBluetoothData(data, `移动指令 - 方向: ${direction}, 距离: ${dist}cm`);
 }
 
 // 修复：旋转指令 - 角度2字节在字节4-5位置
 export async function rotateDrone(direction, angleDegrees) {
   const rotationCode = direction === 'clockwise' ? 0x01 : 0x02;
+  const ang = clampUint16(angleDegrees, 0);
   const data = new Uint8Array(16);
-  data.set([0xAA, 0xFA, 0x25, rotationCode, (angleDegrees >> 8) & 0xFF, angleDegrees & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data.set([0xAA, 0xFA, 0x25, rotationCode, (ang >> 8) & 0xFF, ang & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `旋转指令 - 方向: ${direction === 'clockwise' ? '顺时针' : '逆时针'}, 角度: ${angleDegrees}°`);
+  return sendBluetoothData(data, `旋转指令 - 方向: ${direction === 'clockwise' ? '顺时针' : '逆时针'}, 角度: ${ang}°`);
 }
 
 // 修复：解锁怠速指令 - 确保16字节格式和正确的校验码
@@ -146,19 +156,21 @@ export async function wait(DURATION) {
 
 // 修复：设置飞行速度指令 - 速度2字节在字节3-4位置
 export async function setFlightSpeed(speed) {
+  const s = clampUint16(speed, 30);
   const data = new Uint8Array(16);
-  data.set([0xAA, 0xFA, 0x28, (speed >> 8) & 0xFF, speed & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data.set([0xAA, 0xFA, 0x28, (s >> 8) & 0xFF, s & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `设置飞行速度 - 速度: ${speed}`);
+  return sendBluetoothData(data, `设置飞行速度 - 速度: ${s}`);
 }
 
 // 新增：时间飞行指令 - 按时间飞行（*0.01秒）
 export async function flyDirectionByTime(direction, timeMs) {
   const directionCodes = { 'forward': 0x31, 'backward': 0x32, 'left': 0x33, 'right': 0x34, 'up': 0x35, 'down': 0x36 };
+  const t = clampUint16(timeMs, 0);
   const data = new Uint8Array(16);
-  data.set([0xAA, 0xFA, 0x51, directionCodes[direction], (timeMs >> 8) & 0xFF, timeMs & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data.set([0xAA, 0xFA, 0x51, directionCodes[direction] ?? 0x31, (t >> 8) & 0xFF, t & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `时间飞行指令 - 方向: ${direction}, 时间: ${timeMs * 0.01}秒`);
+  return sendBluetoothData(data, `时间飞行指令 - 方向: ${direction}, 时间: ${t * 0.01}秒`);
 }
 
 
