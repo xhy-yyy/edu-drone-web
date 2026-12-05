@@ -1906,7 +1906,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                               ? text('已暂停', 'Paused')
                               : controller.simulating
                               ? text('模拟中', 'Simulating')
-                              : (connected && alt > 0.05)
+                              : (connected && alt > 0.06)
                               ? text('飞行中', 'Flying')
                               : (connected && controller.armed)
                               ? text('已解锁', 'Armed')

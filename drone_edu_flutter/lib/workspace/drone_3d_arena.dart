@@ -46,6 +46,7 @@ class _ArenaSceneState extends ChangeNotifier {
   double rotorPhase = 0;
   double hoverTime = 0;
   bool airborne = false;
+  bool armed = false;
   bool activeLink = false;
   Color ledColor = const Color(0xFF0EA5E9);
   List<FlightPoint3D> trail = const [];
@@ -132,11 +133,10 @@ class _Drone3DArenaState extends State<Drone3DArena>
   Offset _lastFocalPoint = Offset.zero;
 
   bool get _shouldAnimate =>
-      widget.altitude > 0.03 ||
+      widget.altitude > 0.04 ||
       widget.armed ||
       widget.executing ||
-      widget.simulating ||
-      widget.connected;
+      widget.simulating;
 
   // Oblique rear-3/4 chase azimuth (-24 deg off tail) looking forward over nose.
   static const double _chaseRearOffsetRad = -0.42;
@@ -152,8 +152,8 @@ class _Drone3DArenaState extends State<Drone3DArena>
     _scene.headingDeg = widget.headingDeg;
     _scene.pitchDeg = widget.pitchDeg;
     _scene.rollDeg = widget.rollDeg;
-    _scene.airborne =
-        widget.altitude > 0.03 || widget.armed || widget.simulating;
+    _scene.airborne = widget.altitude > 0.04;
+    _scene.armed = widget.armed;
     _scene.activeLink = widget.connected || widget.simulating;
     _scene.ledColor = widget.ledColor;
     _scene.trail = widget.trail;
@@ -204,8 +204,8 @@ class _Drone3DArenaState extends State<Drone3DArena>
 
     final spinRate = _scene.airborne
         ? 34.0
-        : widget.connected
-        ? 6.0
+        : (_scene.armed || widget.simulating)
+        ? 14.0
         : 0.0;
     _scene.rotorPhase = (_scene.rotorPhase + spinRate * dt) % (math.pi * 200);
     _scene.hoverTime += dt;
@@ -1419,6 +1419,8 @@ class _Drone3DArenaPainter extends CustomPainter {
 
     final rotorColor = scene.airborne
         ? const Color(0xFF0EA5E9)
+        : scene.armed
+        ? const Color(0xFFF59E0B)
         : scene.activeLink
         ? const Color(0xFF14B8A6)
         : const Color(0xFF64748B);
@@ -1666,12 +1668,25 @@ class _Drone3DArenaPainter extends CustomPainter {
       path.close();
       canvas.drawPath(
         path,
-        Paint()..color = ringColor.withValues(alpha: scene.airborne ? 0.14 : 0.07),
+        Paint()
+          ..color = ringColor.withValues(
+            alpha: scene.airborne
+                ? 0.14
+                : scene.armed
+                ? 0.09
+                : 0.04,
+          ),
       );
       canvas.drawPath(
         path,
         Paint()
-          ..color = ringColor.withValues(alpha: scene.airborne ? 0.72 : 0.42)
+          ..color = ringColor.withValues(
+            alpha: scene.airborne
+                ? 0.72
+                : scene.armed
+                ? 0.52
+                : 0.34,
+          )
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.15,
       );

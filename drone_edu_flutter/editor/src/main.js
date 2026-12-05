@@ -430,6 +430,7 @@ function mount(container, onEvent, platform = {}) {
     // 2. 已连接真机且未处于模拟模式 -> 真机执行按键事件
     if (state.connectedDevice.value && !state.isSimulating.value) {
       if (keyStack) {
+        execution.syncRealPoseToView?.();
         void execution.handleKeyPress({ key, repeat: false, target: null });
         return true;
       }
@@ -566,6 +567,7 @@ function mount(container, onEvent, platform = {}) {
     disconnect: bluetooth.disconnectDevice,
     run() {
       simulator.stopSimulation(true);
+      execution.syncRealPoseToView?.();
       return execution.executeProgram();
     },
     emergencyStop() {

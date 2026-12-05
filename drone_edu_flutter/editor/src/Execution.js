@@ -84,9 +84,14 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   let debugStepCredits = 0;
   let debugWaiters = [];
 
-  // 真机 3D 画面专用位姿（与原始光流速度 opticalFlowX/Y 和原始角速度 gyroZ 彻底隔离，防止真机画面乱飘）
+  // 真机 3D 画面专用位姿（与原始光流速度 opticalFlowX/Y 和原始角速度 gyroZ 彻底隔离，防止真机画面乱飘；
+  // 高度优先使用实机 0x71 激光定高实时同步，水平位姿与航向仅在收到飞控 0x00 确认后按指令平滑推进）
   const realPose = { x: 0, y: 0, alt: 0, yaw: 0, speedCm: 30 };
   let poseAnimTimer = null;
+  let lastLaserSyncAt = 0;
+  let takeoffConfirmedAt = 0;
+  let consecutiveGroundPackets = 0;
+  let consecutiveAirPackets = 0;
 
   const emitRealPose = (extra = {}) => {
     if (state.isSimulating?.value) return;
@@ -97,6 +102,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       viewYaw: realPose.yaw,
       ...extra,
     });
+  };
+
+  const syncRealPoseToView = () => {
+    emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
   };
 
   const stopRealPoseAnim = () => {
@@ -115,6 +124,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     realPose.y = 0;
     realPose.alt = 0;
     realPose.yaw = 0;
+    consecutiveGroundPackets = 0;
+    consecutiveAirPackets = 0;
     emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
   };
 
@@ -124,11 +135,13 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       const hM = Math.max(0, Math.min(3.0, (Number(params.HEIGHT) || 100) / 100));
       const dist = Math.abs(hM - realPose.alt);
       return {
+        blockId,
+        isVertical: true,
         x: realPose.x,
         y: realPose.y,
         alt: hM,
         yaw: realPose.yaw,
-        durationMs: Math.max(800, (dist / 0.45) * 1000),
+        durationMs: Math.max(900, (dist / 0.45) * 1000 + 500),
         pitch: 0,
         roll: 0,
         speedMs: 0.45,
@@ -139,6 +152,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         ? 0.8
         : Math.max(0.1, Math.min(1.0, (Number(params.SPEED) || 30) / 100));
       return {
+        blockId,
+        isVertical: true,
+        isLanding: true,
         x: realPose.x,
         y: realPose.y,
         alt: 0,
@@ -152,6 +168,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     if (blockId === 'fixed_point_current_tag_height' || blockId === 'fixed_point_current_position_height') {
       const hM = Math.max(0, Math.min(3.0, (Number(params.HEIGHT) || 100) / 100));
       return {
+        blockId,
+        isVertical: true,
         x: realPose.x,
         y: realPose.y,
         alt: hM,
@@ -166,6 +184,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       const dir = String(params.DIRECTION || 'forward');
       const distM = Math.max(0, (Number(params.DISTANCE) || 50) / 100);
       const velM = Math.max(0.1, Math.min(3.0, realPose.speedCm / 100));
+      const isVertical = dir === 'up' || dir === 'down';
       let nx = realPose.x;
       let ny = realPose.y;
       let nAlt = realPose.alt;
@@ -178,6 +197,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       else if (dir === 'right') { nx += Math.cos(rad) * distM; ny -= Math.sin(rad) * distM; roll = 6; }
       else if (dir === 'left') { nx -= Math.cos(rad) * distM; ny += Math.sin(rad) * distM; roll = -6; }
       return {
+        blockId,
+        isVertical,
         x: nx,
         y: ny,
         alt: nAlt,
@@ -192,6 +213,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       const sign = String(params.DIRECTION || 'clockwise') === 'clockwise' ? 1 : -1;
       const angle = Math.max(0, Number(params.ANGLE) || 90);
       return {
+        blockId,
+        isVertical: false,
         x: realPose.x,
         y: realPose.y,
         alt: realPose.alt,
@@ -215,12 +238,17 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         stopRealPoseAnim();
         return;
       }
-      const rawT = Math.min(0.95, (performance.now() - startedAt) / plan.durationMs);
+      const now = performance.now();
+      const rawT = Math.min(0.95, (now - startedAt) / plan.durationMs);
       const ease = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
       realPose.x = start.x + (plan.x - start.x) * ease;
       realPose.y = start.y + (plan.y - start.y) * ease;
-      realPose.alt = start.alt + (plan.alt - start.alt) * ease;
       realPose.yaw = start.yaw + (plan.yaw - start.yaw) * ease;
+      // 仅当本次是垂直动作且超过 1.5s 未收到实机激光定高时才按计划高度插值，否则以实机激光定高为准
+      const hasFreshLaser = now - lastLaserSyncAt < 1500;
+      if (plan.isVertical && !hasFreshLaser) {
+        realPose.alt = start.alt + (plan.alt - start.alt) * ease;
+      }
       emitRealPose({
         simPitch: plan.pitch,
         simRoll: plan.roll,
@@ -234,8 +262,14 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     if (!plan) return;
     realPose.x = plan.x;
     realPose.y = plan.y;
-    realPose.alt = plan.alt;
     realPose.yaw = ((plan.yaw % 360) + 360) % 360;
+    const hasFreshLaser = performance.now() - lastLaserSyncAt < 2000;
+    if (plan.isLanding) {
+      realPose.alt = 0;
+    } else if (plan.isVertical && (!hasFreshLaser || (plan.blockId === 'take_off' && realPose.alt < 0.06))) {
+      // 仅当激光数据过期时才回退到目标高度；若有新鲜实机激光高度则直接保持真实高度
+      if (!hasFreshLaser) realPose.alt = plan.alt;
+    }
     emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
   };
 
@@ -486,7 +520,13 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     autoLandTimer = null;
   }
 
-  function waitForTwoStageResponse(blockId, params, priority = COMMAND_PRIORITY.NORMAL, expectedCommandCode = null) {
+  function waitForTwoStageResponse(
+    blockId,
+    params,
+    priority = COMMAND_PRIORITY.NORMAL,
+    expectedCommandCode = null,
+    onStage1Confirmed = null,
+  ) {
     return new Promise((resolve, reject) => {
       if (currentExecutionAborter.value && canInterruptCommand(priority, currentCommandPriority)) {
         currentExecutionAborter.value(new Error(`Command interrupted by ${blockId}`));
@@ -569,6 +609,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
           // 飞控已确认收到指令(0x00)并正在执行，取消 10s 无响应保护定时器，避免长距离飞行(>3m)被误判超时
           resetAutoLandTimer();
           console.log(`[两阶段响应] ${blockId} 第一阶段完成，指令已发送，等待第二阶段...`);
+          onStage1Confirmed?.();
           if (blockId === 'unlock_drone') {
             showStatus('飞控已收到解锁指令(0x00)，等待飞控自检通过并启动电机(0x01)...', 'info');
             stage2Timer = setTimeout(() => {
@@ -884,6 +925,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         console.log(`⚠️ 收到无人机自主执行的指令完成信号: ${commandName} (0x${responseCommandCode.toString(16).toUpperCase()})`);
         if (responseCommandCode === 0xF4 || responseCommandCode === 0x2F || responseCommandCode === 0x2E) {
           console.log('[自主指令] 无人机执行了急停/降落，更新飞行状态');
+          stopRealPoseAnim();
+          realPose.alt = 0;
+          emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
           updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
           resetAutoLandTimer();
           currentCommandPriority = COMMAND_PRIORITY.NORMAL;
@@ -915,12 +959,41 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       if (!Object.values(parsedData).every(Number.isFinite)) return;
       if (state.isSimulating?.value) return;
       // 飞控 0x71 的 opticalFlowX/Y 是光流速度(cm/s)，gyroZ 是角速度/原始值，不能直接当 3D 世界坐标与航向；
-      // 仅在空闲时用合理的激光定高(0~5m, 地面5cm死区归零)同步 3D 高度，保持画面飞机稳固不乱飘。
-      if (!poseAnimTimer && !isExecuting.value) {
-        const lh = parsedData.laserHeight;
-        if (lh >= 0 && lh <= 5.0) {
-          realPose.alt = lh < 0.05 ? 0 : lh;
-          parsedData.viewAlt = realPose.alt;
+      // 但定高激光 laserHeight(m) 是实机真实离地高度：全程实时同步到 3D 画面（地面 6cm 死区归零），
+      // 并在空闲期自动校正离地/落地状态，确保 3D 画面高度与实机严格一致。
+      const lh = parsedData.laserHeight;
+      if (lh >= 0 && lh <= 4.0) {
+        const realAlt = lh < 0.06 ? 0 : lh;
+        lastLaserSyncAt = performance.now();
+        realPose.alt = realAlt;
+        parsedData.viewAlt = realAlt;
+        parsedData.viewX = realPose.x;
+        parsedData.viewY = realPose.y;
+        parsedData.viewYaw = realPose.yaw;
+
+        if (!isExecuting.value) {
+          if (realAlt === 0) {
+            consecutiveGroundPackets += 1;
+            consecutiveAirPackets = 0;
+            if (
+              flightStatus.isFlying &&
+              consecutiveGroundPackets >= 2 &&
+              performance.now() - takeoffConfirmedAt > 2000
+            ) {
+              updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
+              onDebugStateChanged?.();
+            }
+          } else if (realAlt > 0.15) {
+            consecutiveAirPackets += 1;
+            consecutiveGroundPackets = 0;
+            if (!flightStatus.isFlying && consecutiveAirPackets >= 2) {
+              updateFlightStatus({ isArmed: true, isFlying: true, isLanding: false });
+              onDebugStateChanged?.();
+            }
+          } else {
+            consecutiveGroundPackets = 0;
+            consecutiveAirPackets = 0;
+          }
         }
       }
       updateSensorData(parsedData);
@@ -1048,7 +1121,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       if (!voltageOk) {
         throw new Error("Takeoff cancelled due to low voltage.");
       }
-      updateFlightStatus({ isFlying: true, lowVoltageWarned: false });
+      updateFlightStatus({ lowVoltageWarned: false });
     }
 
     if (blockId === 'land_drone' || blockId === 'emergency_stop') {
@@ -1086,7 +1159,23 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     const settingDescription = `Setting: ${t(blockDef.nameKey)}, Params: ${JSON.stringify(params || {})}`;
 
     if (blockDef.category === '动作' || blockDef.id === 'wait' || blockDef.id === 'drone_qr_code_calibration') {
+      const prevPose = { ...realPose };
+      const prevFlight = { ...flightStatus };
+      const posePlan = blockId !== 'wait' ? planRealPose(blockId, params) : null;
+      let animStarted = false;
+      const beginPoseAnim = () => {
+        if (animStarted) return;
+        animStarted = true;
+        if (blockId === 'take_off') {
+          takeoffConfirmedAt = performance.now();
+          updateFlightStatus({ isArmed: true, isFlying: true, isLanding: false });
+          onDebugStateChanged?.();
+        }
+        if (posePlan) startRealPoseAnim(posePlan);
+      };
+
       let waitPromise;
+      const isTwoStageCmd = blockDef.id !== 'wait' && needsTwoStageResponse(blockId);
       if (blockDef.id === 'wait') {
         const waitTime = Math.max(0, Number(commandArgs[0]) || 0) * 1000;
         waitPromise = new Promise((resolve, reject) => {
@@ -1104,20 +1193,25 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         logCommunication('SYSTEM', null, `Executing Wait: ${waitTime / 1000} seconds`);
       } else {
         const expectedCommandCode = getCommandCode(blockId, params);
-        if (!needsTwoStageResponse(blockId)) {
+        if (!isTwoStageCmd) {
           waitPromise = waitForResponse(blockId, params, priority, expectedCommandCode);
         } else {
-          waitPromise = waitForTwoStageResponse(blockId, params, priority, expectedCommandCode);
+          waitPromise = waitForTwoStageResponse(
+            blockId,
+            params,
+            priority,
+            expectedCommandCode,
+            beginPoseAnim,
+          );
         }
       }
 
       if (blockId !== 'wait') {
         logCommunication('SENT', null, logDescription);
         await commandFunction(...commandArgs);
+        // 单阶段指令在发送后启动动画；两阶段指令严格等待飞控 0x00 确认后再启动，防止未起飞/被拒时画面提前乱飞
+        if (!isTwoStageCmd) beginPoseAnim();
       }
-
-      const posePlan = planRealPose(blockId, params);
-      if (posePlan) startRealPoseAnim(posePlan);
 
       updateExecutionStatus({ isWaiting: true });
       try {
@@ -1125,6 +1219,19 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         if (posePlan) finishRealPoseAnim(posePlan);
       } catch (err) {
         stopRealPoseAnim();
+        // 若飞控尚未确认(0x00)就失败，或起飞失败且实机激光仍停在地面，回滚画面位姿，避免出现“实机在地面、画面在半空”
+        const freshGroundLaser = performance.now() - lastLaserSyncAt < 2500 && realPose.alt < 0.06;
+        if (!animStarted || (blockId === 'take_off' && freshGroundLaser)) {
+          realPose.x = prevPose.x;
+          realPose.y = prevPose.y;
+          realPose.alt = prevPose.alt;
+          realPose.yaw = prevPose.yaw;
+          emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+          if (blockId === 'take_off') {
+            updateFlightStatus({ isFlying: prevFlight.isFlying, isArmed: prevFlight.isArmed });
+            onDebugStateChanged?.();
+          }
+        }
         throw err;
       } finally {
         updateExecutionStatus({ isWaiting: false });
@@ -1493,10 +1600,15 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       if (!nextBlock) return showStatus(t('status.noRunnableBlocks'), 'info');
 
       setIsExecuting(true);
-      if (!flightStatus.isFlying) resetRealPose();
+      const alreadyAirborne = flightStatus.isFlying || realPose.alt >= 0.06;
+      if (!alreadyAirborne) {
+        resetRealPose();
+      } else {
+        syncRealPoseToView();
+      }
       showStatus(t('status.programStarting'), 'info');
       logCommunication('SYSTEM', null, '--- Program Execution Started (Run Button) ---');
-      updateFlightStatus({ isFlying: false, isLanding: false, lowVoltageWarned: false, lastVoltageCheck: 0 });
+      updateFlightStatus({ isFlying: alreadyAirborne, isLanding: false, lowVoltageWarned: false, lastVoltageCheck: 0 });
       currentCommandPriority = COMMAND_PRIORITY.NORMAL;
       resetAutoLandTimer();
       
@@ -1568,22 +1680,28 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     responseWaitQueue.clear();
     resetAutoLandTimer();
     setIsExecuting(false);
-    updateFlightStatus({ isLanding: true });
+    // 0xF4 急停直接切断电机，立即同步画面落地停桨，不再延迟 3 秒空转
+    updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
+    onDebugStateChanged?.();
 
     try {
       logCommunication('SENT', null, `Emergency Stop Command (from stopMotors button)`);
       await DroneProtocol.emergencyStop();
-      setTimeout(() => {
-        updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
-        currentCommandPriority = COMMAND_PRIORITY.NORMAL;
-        onDebugStateChanged?.();
-        showStatus(`✅ ${t('status.emergencyStopComplete')}`, 'info');
-      }, 3000);
+      currentCommandPriority = COMMAND_PRIORITY.NORMAL;
+      showStatus(`✅ ${t('status.emergencyStopComplete')}`, 'info');
     } catch (error) {
       showStatus(`❌ ${t('status.emergencyStopFailed')}: ${error.message}`, 'error');
     }
   }
 
+  const hasPendingStage1 = () => {
+    for (const waiter of responseWaitQueue.values()) {
+      if (waiter.isTwoStage && !waiter.isStage1Done?.()) return true;
+    }
+    return false;
+  };
+
+  let lastTelemetryPollAt = 0;
   const stopTelemetryPolling = () => {
     clearTimeout(telemetryInitialTimer);
     clearInterval(telemetryPollTimer);
@@ -1591,23 +1709,29 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     telemetryPollTimer = null;
   };
 
-  const pollTelemetryOnce = () => {
-    if (!connectedDevice.value || isExecuting.value || state.isSimulating?.value || imageTransferState.isReceiving || responseWaitQueue.size > 0) {
+  const pollTelemetryOnce = (force = false) => {
+    if (!connectedDevice.value || state.isSimulating?.value || imageTransferState.isReceiving || hasPendingStage1()) {
       return;
     }
+    const now = performance.now();
+    const minInterval = (isExecuting.value || flightStatus.isFlying || flightStatus.isArmed) ? 750 : 1500;
+    if (!force && now - lastTelemetryPollAt < minInterval) return;
+    lastTelemetryPollAt = now;
     void DroneProtocol.requestSensorData().catch(() => {});
   };
 
   const startTelemetryPolling = () => {
     stopTelemetryPolling();
     if (!connectedDevice.value) return;
-    telemetryInitialTimer = setTimeout(pollTelemetryOnce, 300);
-    telemetryPollTimer = setInterval(pollTelemetryOnce, 2000);
+    lastTelemetryPollAt = 0;
+    telemetryInitialTimer = setTimeout(() => pollTelemetryOnce(true), 250);
+    telemetryPollTimer = setInterval(() => pollTelemetryOnce(false), 800);
   };
 
   const connectDevice = async (deviceId) => {
     clearTimeout(legacySensorTimer);
     stopTelemetryPolling();
+    updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
     resetRealPose();
     receiveBuffer = new Uint8Array(0);
     communicationLog.length = 0;
@@ -1615,6 +1739,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     logCommunication('SYSTEM', null, `Connecting to device ${deviceId}...`);
     startBufferMonitoring();
     await originalConnectDevice(deviceId, handleBluetoothResponse);
+    onDebugStateChanged?.();
     if (connectedDevice.value) {
       startTelemetryPolling();
     }
@@ -1623,11 +1748,13 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   const reconnectLast = async () => {
     clearTimeout(legacySensorTimer);
     stopTelemetryPolling();
+    updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
     resetRealPose();
     receiveBuffer = new Uint8Array(0);
     communicationLog.length = 0;
     startBufferMonitoring();
     await originalReconnectLast?.(handleBluetoothResponse);
+    onDebugStateChanged?.();
     if (connectedDevice.value) {
       startTelemetryPolling();
     }
@@ -1646,6 +1773,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     connectDevice,
     reconnectLast,
     resetRealPose,
+    syncRealPoseToView,
+    requestLiveTelemetry: () => pollTelemetryOnce(true),
     dispose() {
       pendingRealKeyQueue.length = 0;
       stopRealPoseAnim();

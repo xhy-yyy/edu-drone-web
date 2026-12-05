@@ -123,7 +123,7 @@ class DroneTelemetryStage extends StatelessWidget {
   Widget build(BuildContext context) {
     final statusLabel = simulating
         ? (zh ? '模拟中' : 'Simulating')
-        : (connected && altitude > 0.05)
+        : (connected && altitude > 0.06)
         ? (zh ? '飞行中' : 'Flying')
         : (connected && armed)
         ? (zh ? '已解锁' : 'Armed')
