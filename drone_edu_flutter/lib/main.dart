@@ -971,248 +971,462 @@ class _WorkspacePageState extends State<WorkspacePage> {
     final templates = [
       (
         id: 'hover',
+        category: 'basic',
+        tag: text('入门', 'Basics'),
         icon: Icons.flight_takeoff_rounded,
         accent: const Color(0xFF16A34A),
         title: text('入门起降悬停', 'Basic Takeoff & Hover'),
         desc: text(
-          '起飞至 100cm → 悬停 2 秒 → 平稳降落，适合第一节课熟悉操作。',
-          'Take off to 100cm, hover for 2s, and land smoothly.',
+          '解锁怠速 → 起飞至 100cm → 悬停 2 秒 → 平稳降落，适合第一节课熟悉完整流程。',
+          'Arm idle, take off to 100cm, hover 2s, and land smoothly.',
         ),
       ),
       (
-        id: 'square',
-        icon: Icons.crop_square_rounded,
-        accent: const Color(0xFF0284C7),
-        title: text('方形巡航（循环练习）', 'Square Patrol (Loop)'),
+        id: 'elevator',
+        category: 'basic',
+        tag: text('高度控制', 'Altitude'),
+        icon: Icons.height_rounded,
+        accent: const Color(0xFF0EA5E9),
+        title: text('阶梯升降练习', 'Step Climb & Descent'),
         desc: text(
-          '使用重复 4 次循环完成正方形航线飞行，学习循环与角度控制。',
-          'Fly a 4-sided square path using a repeat loop and 90° turns.',
+          '起飞 60cm 后分两次爬升至 180cm 再逐级下降，练习垂直高度与速度配合。',
+          'Climb in 60cm steps to 180cm and descend smoothly.',
         ),
       ),
       (
         id: 'lights',
+        category: 'basic',
+        tag: text('灯光+旋转', 'RGB + Yaw'),
         icon: Icons.light_mode_rounded,
         accent: const Color(0xFF9333EA),
         title: text('灯光秀与 360° 旋转', 'RGB Light Show & 360° Spin'),
         desc: text(
-          '切换机载 RGB 大灯颜色并在空中完成 360° 旋转演示。',
-          'Change RGB LED colors and perform a 360° mid-air spin.',
+          '空中切换蓝/紫/绿机载 RGB 大灯并分段完成 360° 旋转演示。',
+          'Cycle blue/purple/green RGB LEDs during a 360° mid-air spin.',
+        ),
+      ),
+      (
+        id: 'square',
+        category: 'flight',
+        tag: text('循环', 'Loop'),
+        icon: Icons.crop_square_rounded,
+        accent: const Color(0xFF0284C7),
+        title: text('方形巡航（循环练习）', 'Square Patrol (Loop)'),
+        desc: text(
+          '使用重复 4 次循环完成正方形闭环航线，学习循环与 90° 转向。',
+          'Fly a 4-sided square path using a repeat loop and 90° turns.',
+        ),
+      ),
+      (
+        id: 'triangle',
+        category: 'flight',
+        tag: text('几何 120°', 'Geometry'),
+        icon: Icons.change_history_rounded,
+        accent: const Color(0xFFD97706),
+        title: text('正三角形航线（外角 120°）', 'Equilateral Triangle (120°)'),
+        desc: text(
+          '重复 3 次「前进 100cm + 右转 120°」，结合多边形外角和飞出正三角形。',
+          'Repeat 3x forward 100cm + 120° turn to trace a triangle.',
+        ),
+      ),
+      (
+        id: 'hexagon',
+        category: 'flight',
+        tag: text('多边形 60°', 'Polygon'),
+        icon: Icons.hexagon_outlined,
+        accent: const Color(0xFF0891B2),
+        title: text('正六边形巡航（高阶循环）', 'Hexagon Patrol (60° Loop)'),
+        desc: text(
+          '重复 6 次前飞与 60° 转向，演示正多边形外角公式 360° ÷ 边数。',
+          '6-sided polygon patrol demonstrating 360° / N exterior angles.',
+        ),
+      ),
+      (
+        id: 'zigzag',
+        category: 'flight',
+        tag: text('绕障', 'Slalom'),
+        icon: Icons.route_rounded,
+        accent: const Color(0xFF2563EB),
+        title: text('S 形蛇形绕障', 'Zigzag Slalom Course'),
+        desc: text(
+          '前进与左右横移交替并配合变色灯光，适合穿桩绕障与 3D 场地演示。',
+          'Alternating forward and lateral strafes with color cues.',
+        ),
+      ),
+      (
+        id: 'spiral',
+        category: 'flight',
+        tag: text('变量+调试', 'Vars + Debug'),
+        icon: Icons.trending_up_rounded,
+        accent: const Color(0xFF7C3AED),
+        title: text('变量螺旋爬升（变量与调试）', 'Variable Spiral Climb'),
+        desc: text(
+          '用变量「步长」逐圈递增前飞并盘旋上升，配合单步调试与变量监视器效果极佳。',
+          'Increment a step variable each turn to fly an expanding spiral climb.',
+        ),
+      ),
+      (
+        id: 'keyboard',
+        category: 'logic',
+        tag: text('多按键事件', 'Keyboard'),
+        icon: Icons.keyboard_rounded,
+        accent: const Color(0xFF4F46E5),
+        title: text('键盘遥控飞行（多事件控制）', 'Keyboard Interactive Control'),
+        desc: text(
+          '空格起飞、方向键前后左右、A 降落、B 急停，支持电脑键盘与虚拟按键即按即飞。',
+          'Space takeoff, arrows move, A land, B e-stop via keyboard or key bar.',
+        ),
+      ),
+      (
+        id: 'safety_sensor',
+        category: 'logic',
+        tag: text('条件判断', 'If / Else'),
+        icon: Icons.radar_rounded,
+        accent: const Color(0xFFDC2626),
+        title: text('避障激光条件绕行（逻辑判断）', 'Obstacle Sensor Conditional Detour'),
+        desc: text(
+          '读取避障激光距离，小于 0.8m 亮红灯左移避让，否则亮绿灯直飞，演示条件分支。',
+          'Check obstacle laser < 0.8m to strafe left (red) else fly forward (green).',
+        ),
+      ),
+      (
+        id: 'payload_photo',
+        category: 'mission',
+        tag: text('航拍+舵机', 'Photo + Servo'),
+        icon: Icons.camera_alt_rounded,
+        accent: const Color(0xFFEA580C),
+        title: text('航拍取证与舵机空投任务', 'Aerial Photo & Servo Drop Mission'),
+        desc: text(
+          '飞往目标点 → 拍照回传预览 → 舵机转 90° 投放并归位 0° → 返航降落。',
+          'Fly to target, capture photo, actuate 90°→0° servo drop, and return.',
+        ),
+      ),
+      (
+        id: 'vision_line',
+        category: 'mission',
+        tag: text('OpenMV 视觉', 'OpenMV'),
+        icon: Icons.visibility_rounded,
+        accent: const Color(0xFF059669),
+        title: text('OpenMV 视觉巡线与标签定点', 'OpenMV Line Following & Tag Hold'),
+        desc: text(
+          '切换下视 OpenMV 巡线模式沿线飞行，随后切二维码模式定点标签悬停并降落。',
+          'Switch OpenMV to line-follow mode, then AprilTag hold and land.',
         ),
       ),
       (
         id: 'sensors',
+        category: 'mission',
+        tag: text('遥测面板', 'Telemetry'),
         icon: Icons.sensors_rounded,
         accent: const Color(0xFF0D9488),
         title: text('传感器实时监测面板', 'Live Sensor Monitor'),
         desc: text(
-          '一键放置电压、激光定高、光流与陀螺仪积木，激活右侧遥测条。',
-          'Place voltage, laser height, optical flow, and gyro sensor blocks.',
+          '一键放置电压、激光定高、避障激光、光流、陀螺仪与二维码 ID 积木，激活遥测。',
+          'Place voltage, laser, obstacle, optical flow, gyro, and QR ID blocks.',
         ),
       ),
     ];
 
+    final categories = [
+      (id: 'all', label: text('全部', 'All')),
+      (id: 'basic', label: text('入门基础', 'Basics')),
+      (id: 'flight', label: text('航线图形', 'Paths')),
+      (id: 'logic', label: text('交互逻辑', 'Logic')),
+      (id: 'mission', label: text('视觉外设', 'Missions')),
+    ];
+
     final selected = await _showOverlayDialog<String>(
       builder: (context) {
-        final size = MediaQuery.sizeOf(context);
-        final isLandscapeTight = size.height < 500;
-        final isNarrow = size.width < 520;
-        final modalW = (size.width * (isLandscapeTight || isNarrow ? 0.94 : 0.70))
-            .clamp(300.0, 620.0);
-        final modalMaxH = (size.height * (isLandscapeTight ? 0.90 : 0.78))
-            .clamp(240.0, 520.0);
+        var activeCat = 'all';
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final size = MediaQuery.sizeOf(context);
+            final isLandscapeTight = size.height < 500;
+            final isNarrow = size.width < 520;
+            final modalW =
+                (size.width * (isLandscapeTight || isNarrow ? 0.94 : 0.78))
+                    .clamp(300.0, 740.0);
+            final modalMaxH = (size.height * (isLandscapeTight ? 0.92 : 0.82))
+                .clamp(240.0, 600.0);
+            final filtered = activeCat == 'all'
+                ? templates
+                : templates.where((t) => t.category == activeCat).toList();
+            final useTwoCols = modalW >= 540;
 
-        Widget buildTplCard(
-          ({
-            String id,
-            IconData icon,
-            Color accent,
-            String title,
-            String desc,
-          }) tpl,
-        ) => Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(11),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(11),
-            onTap: () => Navigator.pop(context, tpl.id),
-            child: Container(
-              padding: EdgeInsets.all(isLandscapeTight ? 9 : 11),
-              decoration: BoxDecoration(
+            Widget buildTplCard(
+              ({
+                String id,
+                String category,
+                String tag,
+                IconData icon,
+                Color accent,
+                String title,
+                String desc,
+              })
+              tpl,
+            ) => Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(11),
+              child: InkWell(
                 borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: const Color(0xFFD5ECF9)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: tpl.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(tpl.icon, color: tpl.accent, size: 19),
+                onTap: () => Navigator.pop(context, tpl.id),
+                child: Container(
+                  padding: EdgeInsets.all(isLandscapeTight ? 8 : 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: const Color(0xFFD5ECF9)),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          tpl.title,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13,
-                            color: Color(0xFF0F2942),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          tpl.desc,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: Color(0xFF94A3B8),
-                    size: 18,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-
-        return Dialog(
-          backgroundColor: const Color(0xFFF8FCFF),
-          insetPadding: EdgeInsets.all(isLandscapeTight || isNarrow ? 8 : 20),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: modalW, maxHeight: modalMaxH),
-            child: Padding(
-              padding: EdgeInsets.all(isLandscapeTight ? 10 : 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        width: 26,
-                        height: 26,
+                        width: 32,
+                        height: 32,
                         decoration: BoxDecoration(
-                          color: const Color(0xFFE0F2FE),
-                          borderRadius: BorderRadius.circular(8),
+                          color: tpl.accent.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(9),
                         ),
-                        child: const Icon(
-                          Icons.menu_book_rounded,
-                          size: 16,
-                          color: Color(0xFF0284C7),
-                        ),
+                        child: Icon(tpl.icon, color: tpl.accent, size: 18),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 9),
                       Expanded(
-                        child: Text(
-                          text('教学示例模板', 'Flight Mission Templates'),
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF0F2942),
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    tpl.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                      color: Color(0xFF0F2942),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: tpl.accent.withValues(alpha: 0.10),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    tpl.tag,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: tpl.accent,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              tpl.desc,
+                              maxLines: isLandscapeTight ? 2 : 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                height: 1.32,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                        child: Text(text('关闭', 'Close')),
                       ),
                     ],
                   ),
-                  if (controller.blockCount > 0) ...[
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFFDE68A)),
-                      ),
-                      child: Row(
+                ),
+              ),
+            );
+
+            return Dialog(
+              backgroundColor: const Color(0xFFF8FCFF),
+              insetPadding: EdgeInsets.all(
+                isLandscapeTight || isNarrow ? 8 : 20,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: modalW,
+                  maxHeight: modalMaxH,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(isLandscapeTight ? 10 : 14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
                         children: [
-                          const Icon(
-                            Icons.info_outline_rounded,
-                            size: 15,
-                            color: Color(0xFFD97706),
+                          Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2FE),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.menu_book_rounded,
+                              size: 16,
+                              color: Color(0xFF0284C7),
+                            ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               text(
-                                '加载模板将替换当前画布上的积木（可点击撤销恢复）。',
-                                'Loading a template replaces current blocks (Undo supported).',
+                                '教学示例模板（${filtered.length}）',
+                                'Flight Templates (${filtered.length})',
                               ),
                               style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF92400E),
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0F2942),
                               ),
                             ),
                           ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => Navigator.pop(context),
+                            child: Text(text('关闭', 'Close')),
+                          ),
                         ],
                       ),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: (modalW >= 560 && isLandscapeTight)
-                          ? Column(
-                              children: [
-                                for (var i = 0; i < templates.length; i += 2)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 7),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: buildTplCard(templates[i]),
-                                        ),
-                                        const SizedBox(width: 7),
-                                        Expanded(
-                                          child: i + 1 < templates.length
-                                              ? buildTplCard(templates[i + 1])
-                                              : const SizedBox.shrink(),
-                                        ),
-                                      ],
-                                    ),
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final cat in categories) ...[
+                              ChoiceChip(
+                                label: Text(cat.label),
+                                selected: activeCat == cat.id,
+                                showCheckmark: false,
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                labelStyle: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: activeCat == cat.id
+                                      ? Colors.white
+                                      : const Color(0xFF0F2942),
+                                ),
+                                selectedColor: const Color(0xFF0284C7),
+                                backgroundColor: const Color(0xFFE0F2FE),
+                                side: BorderSide.none,
+                                onSelected: (_) =>
+                                    setModalState(() => activeCat = cat.id),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (controller.blockCount > 0) ...[
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFBEB),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFFDE68A)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.info_outline_rounded,
+                                size: 14,
+                                color: Color(0xFFD97706),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  text(
+                                    '加载模板将替换当前画布上的积木（可点击撤销恢复）。',
+                                    'Loading a template replaces current blocks (Undo supported).',
                                   ),
-                              ],
-                            )
-                          : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (final tpl in templates)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 7),
-                                    child: buildTplCard(tpl),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF92400E),
                                   ),
-                              ],
-                            ),
-                    ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child: useTwoCols
+                              ? Column(
+                                  children: [
+                                    for (
+                                      var i = 0;
+                                      i < filtered.length;
+                                      i += 2
+                                    )
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 7,
+                                        ),
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              child: buildTplCard(filtered[i]),
+                                            ),
+                                            const SizedBox(width: 7),
+                                            Expanded(
+                                              child: i + 1 < filtered.length
+                                                  ? buildTplCard(
+                                                      filtered[i + 1],
+                                                    )
+                                                  : const SizedBox.shrink(),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                )
+                              : Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final tpl in filtered)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 7,
+                                        ),
+                                        child: buildTplCard(tpl),
+                                      ),
+                                  ],
+                                ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
