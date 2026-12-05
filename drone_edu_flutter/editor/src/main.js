@@ -26,6 +26,7 @@ function mount(container, onEvent, platform = {}) {
         simCommand: simulator.isSimulating()
           ? simulator.getActiveCommand()
           : state.executionStatus.currentCommand,
+        waitingKey: keyEvents.getWaitingKey(),
         variables: state.variables,
       });
     });
@@ -71,6 +72,7 @@ function mount(container, onEvent, platform = {}) {
         canUndo: editor.canUndo(),
         canRedo: editor.canRedo(),
         activeKeys,
+        waitingKey: keyEvents.getWaitingKey(),
         variables: state.variables,
         readings: state.sensorData,
         sensors,
@@ -94,6 +96,34 @@ function mount(container, onEvent, platform = {}) {
     return raw;
   };
 
+  const resolveEventKey = (event) => {
+    const fromKey = normalizeKey(event?.key);
+    if (
+      fromKey === ' ' ||
+      fromKey === 'ArrowUp' ||
+      fromKey === 'ArrowDown' ||
+      fromKey === 'ArrowLeft' ||
+      fromKey === 'ArrowRight' ||
+      fromKey === 'a' ||
+      fromKey === 'b' ||
+      fromKey === 'c'
+    ) {
+      return fromKey;
+    }
+    // 中文输入法激活时 event.key 常为 'Process'，回退到物理键码 event.code
+    switch (event?.code) {
+      case 'Space': return ' ';
+      case 'ArrowUp': return 'ArrowUp';
+      case 'ArrowDown': return 'ArrowDown';
+      case 'ArrowLeft': return 'ArrowLeft';
+      case 'ArrowRight': return 'ArrowRight';
+      case 'KeyA': return 'a';
+      case 'KeyB': return 'b';
+      case 'KeyC': return 'c';
+      default: return fromKey;
+    }
+  };
+
   const formatKeyLabel = (key) => {
     const isZh = locale.value === 'zh-CN';
     switch (key) {
@@ -108,6 +138,9 @@ function mount(container, onEvent, platform = {}) {
 
   const keyEvents = {
     formatKeyLabel,
+    getWaitingKey() {
+      return keyWaiters.length > 0 ? keyWaiters[0].key : null;
+    },
     isKeyPressed(rawKey) {
       return pressedKeys.has(normalizeKey(rawKey));
     },
@@ -128,6 +161,7 @@ function mount(container, onEvent, platform = {}) {
       const idx = keyWaiters.findIndex(w => w.key === key);
       if (idx !== -1) {
         const [waiter] = keyWaiters.splice(idx, 1);
+        update();
         waiter.resolve(key);
         return true;
       }
@@ -151,9 +185,11 @@ function mount(container, onEvent, platform = {}) {
         };
         const onAbort = () => {
           keyWaiters = keyWaiters.filter(w => w !== entry);
+          update();
           reject(new Error('Execution was stopped'));
         };
         keyWaiters.push(entry);
+        update();
         signal?.addEventListener('abort', onAbort, { once: true });
       });
     },
@@ -416,8 +452,11 @@ function mount(container, onEvent, platform = {}) {
     return false;
   };
 
+  const isEditableTarget = (el) =>
+    Boolean(el?.closest?.('input, textarea, select, [contenteditable="true"]'));
+
   const handleGlobalKeyUp = event => {
-    keyEvents.notifyKeyUp(event.key);
+    keyEvents.notifyKeyUp(resolveEventKey(event));
   };
 
   const handleGlobalKeyDown = event => {
@@ -427,15 +466,28 @@ function mount(container, onEvent, platform = {}) {
       return;
     }
     // When a Flutter modal overlay (e.g. Fullscreen 3D Arena) is open on Web,
-    // Flutter's Focus widget forwards keys via actions.keyPress to avoid double triggers.
+    // Flutter's HardwareKeyboard handler forwards keys via actions.keyPress to avoid double triggers.
     if (document.body?.classList?.contains('edu-modal-open')) return;
-    if (event.repeat || event.target?.closest?.('input, textarea, [contenteditable=true]')) return;
-    if (triggerKey(event.key)) {
+    if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+    const resolved = resolveEventKey(event);
+    if (!resolved) return;
+    if (event.repeat) {
+      // 长按等待中或运行中的按键时阻止事件冒泡，避免误触有焦点的 Flutter 按钮（如空格误点“停止模拟”）
+      if (keyEvents.getWaitingKey() === resolved || ((state.isSimulating.value || state.isExecuting.value) && resolved === ' ')) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
+    const handled = triggerKey(resolved);
+    if (handled || ((state.isSimulating.value || state.isExecuting.value) && resolved === ' ')) {
       event.preventDefault();
+      event.stopImmediatePropagation();
     }
   };
-  document.addEventListener('keydown', handleGlobalKeyDown);
-  document.addEventListener('keyup', handleGlobalKeyUp);
+  // 使用捕获阶段优先于 Flutter Web <flt-glass-pane> 与 Blockly 内部导航接收按键
+  window.addEventListener('keydown', handleGlobalKeyDown, true);
+  window.addEventListener('keyup', handleGlobalKeyUp, true);
   update();
 
   const actions = {
@@ -531,6 +583,12 @@ function mount(container, onEvent, platform = {}) {
     keyPress(key) {
       triggerKey(key, { allowSpaceFallbackSim: true, isVirtual: true });
     },
+    keyDown(key) {
+      triggerKey(key, { allowSpaceFallbackSim: false, isVirtual: false });
+    },
+    keyUp(key) {
+      keyEvents.notifyKeyUp(key);
+    },
     projectCreate(name) {
       simulator.stopSimulation(true);
       projects.createProject(name, false);
@@ -569,8 +627,8 @@ function mount(container, onEvent, platform = {}) {
       active = false;
       clearTimeout(projectSyncTimer);
       simulator.stopSimulation(true);
-      document.removeEventListener('keydown', handleGlobalKeyDown);
-      document.removeEventListener('keyup', handleGlobalKeyUp);
+      window.removeEventListener('keydown', handleGlobalKeyDown, true);
+      window.removeEventListener('keyup', handleGlobalKeyUp, true);
       for (const timer of virtualKeyTimers.values()) clearTimeout(timer);
       virtualKeyTimers.clear();
       pressedKeys.clear();

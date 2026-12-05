@@ -127,6 +127,9 @@ class _WorkspacePageState extends State<WorkspacePage> {
     controller.onAlert = _showToast;
     controller.onPreflightResult = _handlePreflightResult;
     controller.onPhotoReceived = _showPhotoPreviewDialog;
+    if (!kIsWeb) {
+      HardwareKeyboard.instance.addHandler(_onWorkspaceKey);
+    }
     _initOrientationSensor();
   }
 
@@ -248,6 +251,9 @@ class _WorkspacePageState extends State<WorkspacePage> {
 
   @override
   void dispose() {
+    if (!kIsWeb) {
+      HardwareKeyboard.instance.removeHandler(_onWorkspaceKey);
+    }
     if (_draggingSplitter) {
       _draggingSplitter = false;
       controller.popModalOverlay();
@@ -264,6 +270,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
   }
 
   void _handleRunPressed() {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (controller.executing) {
       controller.invoke('run');
       return;
@@ -1573,25 +1580,61 @@ class _WorkspacePageState extends State<WorkspacePage> {
     );
   }
 
-  String? _mapBlocklyKey(LogicalKeyboardKey key) {
-    if (key == LogicalKeyboardKey.space) return ' ';
-    if (key == LogicalKeyboardKey.arrowUp) return 'ArrowUp';
-    if (key == LogicalKeyboardKey.arrowDown) return 'ArrowDown';
-    if (key == LogicalKeyboardKey.arrowLeft) return 'ArrowLeft';
-    if (key == LogicalKeyboardKey.arrowRight) return 'ArrowRight';
-    if (key == LogicalKeyboardKey.keyA) return 'a';
-    if (key == LogicalKeyboardKey.keyB) return 'b';
-    if (key == LogicalKeyboardKey.keyC) return 'c';
+  String? _mapBlocklyKey(KeyEvent event) {
+    final logical = event.logicalKey;
+    if (logical == LogicalKeyboardKey.space) return ' ';
+    if (logical == LogicalKeyboardKey.arrowUp) return 'ArrowUp';
+    if (logical == LogicalKeyboardKey.arrowDown) return 'ArrowDown';
+    if (logical == LogicalKeyboardKey.arrowLeft) return 'ArrowLeft';
+    if (logical == LogicalKeyboardKey.arrowRight) return 'ArrowRight';
+    if (logical == LogicalKeyboardKey.keyA) return 'a';
+    if (logical == LogicalKeyboardKey.keyB) return 'b';
+    if (logical == LogicalKeyboardKey.keyC) return 'c';
+    // 中文输入法激活时 logicalKey 可能变化，回退到物理键位
+    final physical = event.physicalKey;
+    if (physical == PhysicalKeyboardKey.space) return ' ';
+    if (physical == PhysicalKeyboardKey.arrowUp) return 'ArrowUp';
+    if (physical == PhysicalKeyboardKey.arrowDown) return 'ArrowDown';
+    if (physical == PhysicalKeyboardKey.arrowLeft) return 'ArrowLeft';
+    if (physical == PhysicalKeyboardKey.arrowRight) return 'ArrowRight';
+    if (physical == PhysicalKeyboardKey.keyA) return 'a';
+    if (physical == PhysicalKeyboardKey.keyB) return 'b';
+    if (physical == PhysicalKeyboardKey.keyC) return 'c';
     return null;
+  }
+
+  /// Windows / Android 等原生桌面端全局键盘监听：
+  /// 点击“模拟试飞”或“运行”后焦点会停留在 Flutter 窗口而非 WebView2，
+  /// 在此将按键直接转发给 Blockly 引擎，并阻止空格/方向键误触 Flutter 按钮。
+  bool _onWorkspaceKey(KeyEvent event) {
+    if (!mounted || !controller.ready) return false;
+    if (controller.modalOverlayOpen.value) return false;
+    final focusWidget = FocusManager.instance.primaryFocus?.context?.widget;
+    if (focusWidget is EditableText) return false;
+    final mapped = _mapBlocklyKey(event);
+    if (mapped == null) return false;
+    final shouldCapture =
+        controller.waitingKey != null ||
+        controller.activeKeys.isNotEmpty ||
+        ((controller.simulating || controller.executing) && mapped == ' ');
+    if (!shouldCapture) return false;
+    if (event is KeyDownEvent) {
+      controller.invoke('keyDown', mapped);
+    } else if (event is KeyUpEvent) {
+      controller.invoke('keyUp', mapped);
+    }
+    return true;
   }
 
   Future<void> _showFullScreen3DArena() async {
     if (!mounted) return;
     bool onArenaKey(KeyEvent event) {
-      final mapped = _mapBlocklyKey(event.logicalKey);
+      final mapped = _mapBlocklyKey(event);
       if (mapped == null) return false;
       if (event is KeyDownEvent && controller.ready) {
-        controller.invoke('keyPress', mapped);
+        controller.invoke('keyDown', mapped);
+      } else if (event is KeyUpEvent && controller.ready) {
+        controller.invoke('keyUp', mapped);
       }
       // Consume KeyDown / KeyRepeat / KeyUp so focused dialog buttons never steal Space/Arrows
       return true;
@@ -1734,7 +1777,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
                             ),
                           ),
                           onPressed: controller.ready && !controller.executing
-                              ? () => controller.invoke('simulate')
+                              ? () {
+                                  FocusManager.instance.primaryFocus?.unfocus();
+                                  controller.invoke('simulate');
+                                }
                               : null,
                           icon: Icon(
                             controller.simulating
@@ -1874,11 +1920,12 @@ class _WorkspacePageState extends State<WorkspacePage> {
                         ),
                       ),
                     ),
-                    if (showKeysBar) ...[
+                    if (showKeysBar || controller.waitingKey != null) ...[
                       const SizedBox(height: 6),
                       _VirtualKeyBar(
                         zh: controller.zh,
                         highlightedKeys: controller.activeKeys,
+                        waitingKey: controller.waitingKey,
                         onKeyTap: (k) {
                           if (controller.ready) controller.invoke('keyPress', k);
                         },
@@ -2335,7 +2382,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
         if (tight && connected && !showCompactPanel) ...[
           IconButton(
             visualDensity: VisualDensity.compact,
-            onPressed: () => controller.invoke('run'),
+            onPressed: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              controller.invoke('run');
+            },
             tooltip: controller.executing
                 ? text('停止程序', 'Stop program')
                 : text('开始运行', 'Run program'),
@@ -2904,7 +2954,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
                         ),
                       ),
                       onPressed: controller.ready && !controller.executing
-                          ? () => controller.invoke('simulate')
+                          ? () {
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              controller.invoke('simulate');
+                            }
                           : null,
                       icon: Icon(
                         controller.simulating
@@ -3048,11 +3101,13 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   ),
                 ),
               ],
-              if (controller.activeKeys.isNotEmpty) ...[
+              if (controller.activeKeys.isNotEmpty ||
+                  controller.waitingKey != null) ...[
                 const SizedBox(height: 7),
                 _VirtualKeyBar(
                   zh: controller.zh,
                   highlightedKeys: controller.activeKeys,
+                  waitingKey: controller.waitingKey,
                   onKeyTap: (k) {
                     if (controller.ready) controller.invoke('keyPress', k);
                   },
@@ -4089,17 +4144,28 @@ class _TelemetryChip extends StatelessWidget {
 }
 
 /// Touch-friendly virtual key bar for mobile/tablet users triggering Blockly
-/// "when key pressed" stacks (Space, Arrows, A, B, C).
+/// "when key pressed" & "wait until key" stacks (Space, Arrows, A, B, C).
 class _VirtualKeyBar extends StatelessWidget {
   const _VirtualKeyBar({
     required this.zh,
     required this.highlightedKeys,
     required this.onKeyTap,
+    this.waitingKey,
   });
 
   final bool zh;
   final List<String> highlightedKeys;
+  final String? waitingKey;
   final ValueChanged<String> onKeyTap;
+
+  String _labelForKey(String code) => switch (code) {
+    ' ' => zh ? '空格' : 'Space',
+    'ArrowUp' => zh ? '↑上箭头' : '↑',
+    'ArrowDown' => zh ? '↓下箭头' : '↓',
+    'ArrowLeft' => zh ? '←左箭头' : '←',
+    'ArrowRight' => zh ? '→右箭头' : '→',
+    _ => code.toUpperCase(),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -4114,63 +4180,121 @@ class _VirtualKeyBar extends StatelessWidget {
       ('c', 'C'),
     ];
     final activeSet = highlightedKeys.toSet();
+    final awaiting = waitingKey;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFFF0F9FF),
+        color: awaiting != null
+            ? const Color(0xFFFFFBEB)
+            : const Color(0xFFF0F9FF),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFBAE6FD)),
+        border: Border.all(
+          color: awaiting != null
+              ? const Color(0xFFF59E0B)
+              : const Color(0xFFBAE6FD),
+        ),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            const Icon(
-              Icons.keyboard_alt_outlined,
-              size: 15,
-              color: Color(0xFF0284C7),
-            ),
-            const SizedBox(width: 6),
-            for (final (code, label) in keys)
-              Padding(
-                padding: const EdgeInsets.only(right: 5),
-                child: Material(
-                  color: activeSet.contains(code)
-                      ? const Color(0xFF0EA5E9)
-                      : Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (awaiting != null) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(7),
+              onTap: () => onKeyTap(awaiting),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                margin: const EdgeInsets.only(bottom: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
                   borderRadius: BorderRadius.circular(7),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(7),
-                    onTap: () => onKeyTap(code),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(
-                          color: activeSet.contains(code)
-                              ? const Color(0xFF0284C7)
-                              : const Color(0xFFCFE8F8),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.touch_app_rounded,
+                      size: 14,
+                      color: Color(0xFFB45309),
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        zh
+                            ? '正在等待按下「${_labelForKey(awaiting)}」· 按键盘或点此继续'
+                            : 'Waiting for "${_labelForKey(awaiting)}" · Press key or tap here',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF92400E),
                         ),
                       ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: activeSet.contains(code)
-                              ? Colors.white
-                              : const Color(0xFF0F2942),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.keyboard_alt_outlined,
+                  size: 15,
+                  color: awaiting != null
+                      ? const Color(0xFFD97706)
+                      : const Color(0xFF0284C7),
+                ),
+                const SizedBox(width: 6),
+                for (final (code, label) in keys)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 5),
+                    child: Material(
+                      color: awaiting == code
+                          ? const Color(0xFFF59E0B)
+                          : activeSet.contains(code)
+                          ? const Color(0xFF0EA5E9)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(7),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(7),
+                        onTap: () => onKeyTap(code),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(
+                              color: awaiting == code
+                                  ? const Color(0xFFB45309)
+                                  : activeSet.contains(code)
+                                  ? const Color(0xFF0284C7)
+                                  : const Color(0xFFCFE8F8),
+                            ),
+                          ),
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: (awaiting == code ||
+                                      activeSet.contains(code))
+                                  ? Colors.white
+                                  : const Color(0xFF0F2942),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-          ],
-        ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

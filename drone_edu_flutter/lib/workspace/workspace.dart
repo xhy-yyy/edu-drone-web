@@ -38,6 +38,7 @@ class WorkspaceController extends ChangeNotifier {
   List<WorkspaceDevice> devices = [];
   List<WorkspaceProject> projects = [];
   List<String> activeKeys = [];
+  String? waitingKey;
   List<WorkspaceVariable> variables = [];
   DronePhoto? lastPhoto;
   ArenaScenePreset arenaPreset = ArenaScenePreset.openGrid;
@@ -337,6 +338,9 @@ class WorkspaceController extends ChangeNotifier {
       case 'telemetry':
         readings = (event['readings'] as Map).cast<String, num>();
         simCommand = (event['simCommand'] as String?) ?? simCommand;
+        if (event.containsKey('waitingKey')) {
+          waitingKey = event['waitingKey'] as String?;
+        }
         if (event['variables'] is List) {
           variables = (event['variables'] as List)
               .map(WorkspaceVariable.from)
@@ -383,6 +387,9 @@ class WorkspaceController extends ChangeNotifier {
           activeKeys = (event['activeKeys'] as List)
               .map((e) => e.toString())
               .toList();
+        }
+        if (event.containsKey('waitingKey')) {
+          waitingKey = event['waitingKey'] as String?;
         }
         if (event['variables'] is List) {
           variables = (event['variables'] as List)
