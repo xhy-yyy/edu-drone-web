@@ -487,7 +487,7 @@ class _Drone3DArenaState extends State<Drone3DArena>
                         onTap: _cycleScenePreset,
                       ),
                     ],
-                    if (!widget.connected &&
+                    if (!widget.executing &&
                         widget.onTimeScaleChanged != null) ...[
                       const SizedBox(width: 5),
                       _MiniOverlayPill(
@@ -521,7 +521,7 @@ class _Drone3DArenaState extends State<Drone3DArena>
                         },
                       ),
                     ],
-                    if (!widget.connected &&
+                    if (!widget.executing &&
                         widget.onResetSim != null &&
                         (homeDist > 0.02 ||
                             widget.altitude > 0.02 ||

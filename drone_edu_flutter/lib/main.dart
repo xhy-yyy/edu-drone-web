@@ -1651,9 +1651,9 @@ class _WorkspacePageState extends State<WorkspacePage> {
                             ),
                           ),
                         ),
-                        if (!connected &&
-                            controller.blockCount == 0 &&
-                            controller.ready) ...[
+                        if (controller.blockCount == 0 &&
+                            controller.ready &&
+                            !controller.executing) ...[
                           FilledButton.tonalIcon(
                             style: FilledButton.styleFrom(
                               backgroundColor: const Color(0xFFE0F2FE),
@@ -1682,71 +1682,69 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           ),
                           const SizedBox(width: 6),
                         ],
-                        if (!connected) ...[
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: controller.simulating
-                                  ? const Color(0xFFF59E0B)
-                                  : const Color(0xFF0EA5E9),
-                              foregroundColor: Colors.white,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: isTightModal ? 10 : 14,
-                                vertical: isTightModal ? 6 : 8,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: controller.simulating
+                                ? const Color(0xFFF59E0B)
+                                : const Color(0xFF0EA5E9),
+                            foregroundColor: Colors.white,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isTightModal ? 10 : 14,
+                              vertical: isTightModal ? 6 : 8,
                             ),
-                            onPressed: controller.ready
-                                ? () => controller.invoke('simulate')
-                                : null,
-                            icon: Icon(
-                              controller.simulating
-                                  ? Icons.stop_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 17,
-                            ),
-                            label: Text(
-                              controller.simulating
-                                  ? text('停止', 'Stop')
-                                  : isTightModal
-                                  ? text('试飞', 'Sim')
-                                  : text('开始模拟试飞', 'Start Sim'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 12,
-                              ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF0369A1),
-                              backgroundColor: Colors.white.withValues(
-                                alpha: 0.9,
-                              ),
-                              side: const BorderSide(color: Color(0xFFBAE6FD)),
-                              padding: EdgeInsets.symmetric(
-                                horizontal: isTightModal ? 9 : 12,
-                                vertical: isTightModal ? 6 : 8,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            onPressed: controller.ready
-                                ? controller.resetSimulation
-                                : null,
-                            icon: const Icon(Icons.home_rounded, size: 16),
-                            label: Text(
-                              text('归位', 'Reset'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
+                          onPressed: controller.ready && !controller.executing
+                              ? () => controller.invoke('simulate')
+                              : null,
+                          icon: Icon(
+                            controller.simulating
+                                ? Icons.stop_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 17,
+                          ),
+                          label: Text(
+                            controller.simulating
+                                ? text('停止', 'Stop')
+                                : isTightModal
+                                ? text('试飞', 'Sim')
+                                : text('开始模拟试飞', 'Start Sim'),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
                             ),
                           ),
-                        ],
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0369A1),
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.9,
+                            ),
+                            side: const BorderSide(color: Color(0xFFBAE6FD)),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isTightModal ? 9 : 12,
+                              vertical: isTightModal ? 6 : 8,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: controller.ready && !controller.executing
+                              ? controller.resetSimulation
+                              : null,
+                          icon: const Icon(Icons.home_rounded, size: 16),
+                          label: Text(
+                            text('归位', 'Reset'),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
                         if (controller.simulating || controller.executing) ...[
                           IconButton(
                             visualDensity: VisualDensity.compact,
@@ -2833,88 +2831,88 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   ),
                 ],
               ),
-              if (!connected) ...[
-                const SizedBox(height: 7),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 13,
-                      child: FilledButton.tonalIcon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: controller.simulating
-                              ? const Color(0xFFFEF3C7)
-                              : const Color(0xFFE0F2FE),
-                          foregroundColor: controller.simulating
-                              ? const Color(0xFFB45309)
-                              : const Color(0xFF0369A1),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: BorderSide(
-                              color: controller.simulating
-                                  ? const Color(0xFFFCD34D)
-                                  : const Color(0xFFBAE6FD),
-                            ),
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            vertical: tight ? 8 : 10,
+              const SizedBox(height: 7),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 13,
+                    child: FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: controller.simulating
+                            ? const Color(0xFFFEF3C7)
+                            : const Color(0xFFE0F2FE),
+                        foregroundColor: controller.simulating
+                            ? const Color(0xFFB45309)
+                            : const Color(0xFF0369A1),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(
+                            color: controller.simulating
+                                ? const Color(0xFFFCD34D)
+                                : const Color(0xFFBAE6FD),
                           ),
                         ),
-                        onPressed: controller.ready
-                            ? () => controller.invoke('simulate')
-                            : null,
-                        icon: Icon(
-                          controller.simulating
-                              ? Icons.stop_rounded
-                              : Icons.flight_takeoff_rounded,
-                          size: 17,
+                        padding: EdgeInsets.symmetric(
+                          vertical: tight ? 8 : 10,
                         ),
-                        label: Text(
-                          controller.simulating
-                              ? text('停止模拟', 'Stop Sim')
-                              : tight
-                              ? text('3D 模拟试飞', 'Simulate')
-                              : text('模拟试飞（无需连接真机）', 'Simulate Flight'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: tight ? 11.5 : 12.5,
-                          ),
+                      ),
+                      onPressed: controller.ready && !controller.executing
+                          ? () => controller.invoke('simulate')
+                          : null,
+                      icon: Icon(
+                        controller.simulating
+                            ? Icons.stop_rounded
+                            : Icons.flight_takeoff_rounded,
+                        size: 17,
+                      ),
+                      label: Text(
+                        controller.simulating
+                            ? text('停止模拟', 'Stop Sim')
+                            : tight
+                            ? text('3D 模拟试飞', 'Simulate')
+                            : connected
+                            ? text('3D 模拟试飞（不发真机指令）', 'Simulate (Dry Run)')
+                            : text('模拟试飞（无需连接真机）', 'Simulate Flight'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: tight ? 11.5 : 12.5,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 6,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF0369A1),
-                          backgroundColor: Colors.white.withValues(alpha: 0.88),
-                          side: const BorderSide(color: Color(0xFFBAE6FD)),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: tight ? 8 : 10,
-                          ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 6,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF0369A1),
+                        backgroundColor: Colors.white.withValues(alpha: 0.88),
+                        side: const BorderSide(color: Color(0xFFBAE6FD)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        onPressed: controller.ready
-                            ? controller.resetSimulation
-                            : null,
-                        icon: const Icon(Icons.home_rounded, size: 17),
-                        label: Text(
-                          text('归位', 'Reset'),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: tight ? 11.5 : 12.5,
-                          ),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: tight ? 8 : 10,
+                        ),
+                      ),
+                      onPressed: controller.ready && !controller.executing
+                          ? controller.resetSimulation
+                          : null,
+                      icon: const Icon(Icons.home_rounded, size: 17),
+                      label: Text(
+                        text('归位', 'Reset'),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: tight ? 11.5 : 12.5,
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
               if (controller.simulating || controller.executing) ...[
                 const SizedBox(height: 6),
                 Row(

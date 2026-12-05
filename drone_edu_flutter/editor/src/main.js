@@ -77,6 +77,7 @@ function mount(container, onEvent, platform = {}) {
   const state = {
     connectedDevice: { value: null },
     isExecuting: { value: false },
+    isSimulating: { value: false },
     sensorData: {
       voltage: 0, pressureAltitude: 0, opticalFlowX: 0, opticalFlowY: 0, laserHeight: 0,
       obstacleLaser: 0, accelX: 0, accelY: 0, accelZ: 0, gyroX: 0, gyroY: 0, gyroZ: 0,
@@ -334,7 +335,7 @@ function mount(container, onEvent, platform = {}) {
     open: editor.loadWorkspaceFromFile,
     save: editor.saveWorkspaceToFile,
     clear() {
-      if (!state.connectedDevice.value) {
+      if (!state.isExecuting.value) {
         simulator.resetSimulator(true);
       } else {
         simulator.stopSimulation(true);
@@ -383,7 +384,7 @@ function mount(container, onEvent, platform = {}) {
       else if (state.isExecuting.value) execution.stepExecution();
     },
     resetSim() {
-      if (!state.connectedDevice.value) simulator.resetSimulator(false);
+      if (!state.isExecuting.value) simulator.resetSimulator(false);
     },
     simTimeScale(value) {
       simulator.setTimeScale(value);

@@ -263,6 +263,7 @@ export function createSimulator(state, editor, showStatus, update) {
     activeRun?.abort();
     activeRun = null;
     simulating = false;
+    if (state.isSimulating) state.isSimulating.value = false;
     activeCommand = '';
     state.updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
     editor.blocklyWorkspace.value?.highlightBlock(null);
@@ -278,7 +279,7 @@ export function createSimulator(state, editor, showStatus, update) {
   function resetSimulator(silent = false) {
     stopSimulation(true);
     state.updateSensorData({
-      voltage: 0,
+      ...(state.connectedDevice?.value ? {} : { voltage: 0 }),
       laserHeight: 0,
       pressureAltitude: 0,
       opticalFlowX: 0,
@@ -355,6 +356,7 @@ export function createSimulator(state, editor, showStatus, update) {
     const run = new AbortController();
     activeRun = run;
     simulating = true;
+    if (state.isSimulating) state.isSimulating.value = true;
     paused = false;
     stepCredits = 0;
     state.updateVariables?.([]);
@@ -776,6 +778,7 @@ export function createSimulator(state, editor, showStatus, update) {
       if (activeRun === run) {
         activeRun = null;
         simulating = false;
+        if (state.isSimulating) state.isSimulating.value = false;
         paused = false;
         stepCredits = 0;
         flushPauseWaiters();

@@ -740,6 +740,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       };
       if (data.length === firmwareSensorLength) parsedData.qrCodeId = dataView.getFloat32(51, true);
       if (!Object.values(parsedData).every(Number.isFinite)) return;
+      if (state.isSimulating?.value) return;
       updateSensorData(parsedData);
       if (flightStatus.isFlying && !flightStatus.isLanding) checkVoltageInFlight();
       if (sensorPromiseResolver.value) {
@@ -1339,7 +1340,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   };
 
   const pollTelemetryOnce = () => {
-    if (!connectedDevice.value || isExecuting.value || imageTransferState.isReceiving || responseWaitQueue.size > 0) {
+    if (!connectedDevice.value || isExecuting.value || state.isSimulating?.value || imageTransferState.isReceiving || responseWaitQueue.size > 0) {
       return;
     }
     void DroneProtocol.requestSensorData().catch(() => {});
