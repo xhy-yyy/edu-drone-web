@@ -173,6 +173,8 @@ export default {
     whenRunClicked: 'When ▶️ Clicked',
     whenKeyPressed: 'When Key Pressed',
     whenClicked: 'When This Module Group Clicked',
+    waitUntilKey: 'Wait Until Key',
+    isKeyPressed: 'Key Is Pressed',
 
     // Block names - Sensors
     sensorVoltage: 'Drone Voltage (V)',

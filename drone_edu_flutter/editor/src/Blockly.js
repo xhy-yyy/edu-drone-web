@@ -67,10 +67,25 @@ const droneBlockDefinitions = [
   { id: 'set_line_following_lab_threshold', nameKey: 'blockly.setLineFollowingLabThreshold', category: '设置', color: '#E91E63', inputs: [] }
 ];
 
+const keyInputOptions = [
+  { value: ' ', labelKey: 'blockly.space' },
+  { value: 'ArrowUp', labelKey: 'blockly.upArrow' },
+  { value: 'ArrowDown', labelKey: 'blockly.downArrow' },
+  { value: 'ArrowLeft', labelKey: 'blockly.leftArrow' },
+  { value: 'ArrowRight', labelKey: 'blockly.rightArrow' },
+  { value: 'a', label: 'a' },
+  { value: 'b', label: 'b' },
+  { value: 'c', label: 'c' },
+];
+
 const eventBlockDefinitions = [
   { id: 'when_run_clicked', nameKey: 'blockly.whenRunClicked', category: '事件', color: '#FFBF00', hat: true },
   { id: 'when_key_pressed', nameKey: 'blockly.whenKeyPressed', category: '事件', color: '#FFBF00', hat: true, inputs: [
-      { key: 'KEY', type: 'select', value: ' ', options: [ { value: ' ', labelKey: 'blockly.space' }, { value: 'ArrowUp', labelKey: 'blockly.upArrow' }, { value: 'ArrowDown', labelKey: 'blockly.downArrow' }, { value: 'ArrowLeft', labelKey: 'blockly.leftArrow' }, { value: 'ArrowRight', labelKey: 'blockly.rightArrow' }, { value: 'a', label: 'a' }, { value: 'b', label: 'b' }, { value: 'c', label: 'c' }, ] } ] },
+      { key: 'KEY', type: 'select', value: ' ', options: keyInputOptions } ] },
+  { id: 'wait_until_key', nameKey: 'blockly.waitUntilKey', category: '事件', color: '#F59E0B', inputs: [
+      { key: 'KEY', type: 'select', value: ' ', options: keyInputOptions } ] },
+  { id: 'is_key_pressed', nameKey: 'blockly.isKeyPressed', category: '事件', color: '#F59E0B', output: 'Boolean', inputs: [
+      { key: 'KEY', type: 'select', value: ' ', options: keyInputOptions } ] },
   { id: 'when_clicked', nameKey: 'blockly.whenClicked', category: '事件', color: '#33B5E5', hat: true }
 ];
 
@@ -117,7 +132,18 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
 
           if (b.output) {
             this.setOutput(true, b.output);
-            this.appendDummyInput().appendField(blockName);
+            const mainInput = this.appendDummyInput().appendField(blockName);
+            if (b.inputs) {
+              b.inputs.forEach(input => {
+                if (input.type === 'select') {
+                  const options = input.options.map(opt => [
+                    opt.labelKey ? t(opt.labelKey) : opt.label,
+                    opt.value
+                  ]);
+                  mainInput.appendField(new Blockly.FieldDropdown(options), input.key);
+                }
+              });
+            }
           } else if (b.hat) {
             this.setNextStatement(true, 'Statement');
             this.setPreviousStatement(false);
@@ -161,6 +187,16 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
         javascriptGenerator.forBlock[typeName] = function() {
           return '';
         };
+      } else if (blockId === 'wait_until_key') {
+        javascriptGenerator.forBlock[typeName] = function(block) {
+          const key = JSON.stringify(block.getFieldValue('KEY') ?? ' ');
+          return `await waitForKey(${key});\n`;
+        };
+      } else if (blockId === 'is_key_pressed') {
+        javascriptGenerator.forBlock[typeName] = function(block) {
+          const key = JSON.stringify(block.getFieldValue('KEY') ?? ' ');
+          return [`isKeyPressed(${key})`, Order.FUNCTION_CALL];
+        };
       } else if (b.output) {
         javascriptGenerator.forBlock[typeName] = function() {
           const sensorKey = blockId.replace('sensor_', '').replace(/_([a-z])/g, g => g[1].toUpperCase());
@@ -201,6 +237,8 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
           <category name="${t('blockly.events')}" colour="#FFBF00">
             <block type="drone_when_run_clicked"></block>
             <block type="drone_when_key_pressed"></block>
+            <block type="drone_wait_until_key"></block>
+            <block type="drone_is_key_pressed"></block>
             <block type="drone_when_clicked"></block>
           </category>
           <sep></sep>

@@ -173,6 +173,8 @@ export default {
     whenRunClicked: '当▶️被点击时',
     whenKeyPressed: '当按下',
     whenClicked: '当此模块组被点击时',
+    waitUntilKey: '等待按下',
+    isKeyPressed: '按键被按下',
 
     // Block names - Sensors
     sensorVoltage: '无人机电压 (V)',

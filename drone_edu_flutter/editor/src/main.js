@@ -46,8 +46,13 @@ function mount(container, onEvent, platform = {}) {
       });
       const activeKeys = [
         ...new Set(
-          (ws?.getTopBlocks?.(true) ?? [])
-            .filter(b => b.type === 'drone_when_key_pressed')
+          blocks
+            .filter(
+              b =>
+                b.type === 'drone_when_key_pressed' ||
+                b.type === 'drone_wait_until_key' ||
+                b.type === 'drone_is_key_pressed',
+            )
             .map(b => b.getFieldValue('KEY'))
             .filter(Boolean),
         ),
@@ -78,10 +83,87 @@ function mount(container, onEvent, platform = {}) {
     if (typeof message !== 'string') message = locale.value === 'zh-CN' ? message.zh : message.en;
     emit('status', { message, type });
   };
+  const pressedKeys = new Set();
+  const virtualKeyTimers = new Map();
+  let keyWaiters = [];
+
+  const normalizeKey = (raw) => {
+    if (typeof raw !== 'string') return '';
+    if (raw === ' ' || raw === 'Spacebar' || raw === 'Space') return ' ';
+    if (raw.length === 1) return raw.toLowerCase();
+    return raw;
+  };
+
+  const formatKeyLabel = (key) => {
+    const isZh = locale.value === 'zh-CN';
+    switch (key) {
+      case ' ': return isZh ? '空格' : 'Space';
+      case 'ArrowUp': return isZh ? '↑上箭头' : 'Up';
+      case 'ArrowDown': return isZh ? '↓下箭头' : 'Down';
+      case 'ArrowLeft': return isZh ? '←左箭头' : 'Left';
+      case 'ArrowRight': return isZh ? '→右箭头' : 'Right';
+      default: return String(key || '').toUpperCase();
+    }
+  };
+
+  const keyEvents = {
+    formatKeyLabel,
+    isKeyPressed(rawKey) {
+      return pressedKeys.has(normalizeKey(rawKey));
+    },
+    notifyKeyDown(rawKey, isVirtual = false) {
+      const key = normalizeKey(rawKey);
+      if (!key) return false;
+      pressedKeys.add(key);
+      if (isVirtual) {
+        clearTimeout(virtualKeyTimers.get(key));
+        virtualKeyTimers.set(
+          key,
+          setTimeout(() => {
+            pressedKeys.delete(key);
+            virtualKeyTimers.delete(key);
+          }, 450),
+        );
+      }
+      const idx = keyWaiters.findIndex(w => w.key === key);
+      if (idx !== -1) {
+        const [waiter] = keyWaiters.splice(idx, 1);
+        waiter.resolve(key);
+        return true;
+      }
+      return false;
+    },
+    notifyKeyUp(rawKey) {
+      const key = normalizeKey(rawKey);
+      if (!key) return;
+      pressedKeys.delete(key);
+    },
+    waitForKey(rawKey, signal) {
+      const key = normalizeKey(rawKey);
+      return new Promise((resolve, reject) => {
+        if (signal?.aborted) return reject(new Error('Execution was stopped'));
+        const entry = {
+          key,
+          resolve: (k) => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(k);
+          },
+        };
+        const onAbort = () => {
+          keyWaiters = keyWaiters.filter(w => w !== entry);
+          reject(new Error('Execution was stopped'));
+        };
+        keyWaiters.push(entry);
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    },
+  };
+
   const state = {
     connectedDevice: { value: null },
     isExecuting: { value: false },
     isSimulating: { value: false },
+    keyEvents,
     sensorData: {
       voltage: 0, pressureAltitude: 0, opticalFlowX: 0, opticalFlowY: 0, laserHeight: 0,
       obstacleLaser: 0, accelX: 0, accelY: 0, accelZ: 0, gyroX: 0, gyroY: 0, gyroZ: 0,
@@ -292,25 +374,25 @@ function mount(container, onEvent, platform = {}) {
   });
 
   const recentKeys = new Map();
-  const normalizeKey = (raw) => {
-    if (typeof raw !== 'string') return '';
-    if (raw === ' ' || raw === 'Spacebar' || raw === 'Space') return ' ';
-    if (raw.length === 1) return raw.toLowerCase();
-    return raw;
-  };
-  const triggerKey = (rawKey, { allowSpaceFallbackSim = false } = {}) => {
+  const triggerKey = (rawKey, { allowSpaceFallbackSim = false, isVirtual = false } = {}) => {
     const key = normalizeKey(rawKey);
     if (!key) return false;
     const now = Date.now();
     if (now - (recentKeys.get(key) || 0) < 120) return false;
     recentKeys.set(key, now);
 
+    // 1. 若当前有运行中的程序（真机或模拟）正在「等待按下 [按键]」，优先唤醒该过程事件
+    if (keyEvents.notifyKeyDown(key, isVirtual)) {
+      return true;
+    }
+
     const ws = editor.blocklyWorkspace.value;
     const keyStack = ws?.getTopBlocks?.(true)?.find(
       b => b.type === 'drone_when_key_pressed' && b.getFieldValue('KEY') === key,
     );
 
-    if (state.connectedDevice.value) {
+    // 2. 已连接真机且未处于模拟模式 -> 真机执行按键事件
+    if (state.connectedDevice.value && !state.isSimulating.value) {
       if (keyStack) {
         void execution.handleKeyPress({ key, repeat: false, target: null });
         return true;
@@ -318,6 +400,7 @@ function mount(container, onEvent, platform = {}) {
       return false;
     }
 
+    // 3. 离线或模拟模式 -> 3D 连续模拟执行按键事件（保持当前悬停高度与坐标，不坠机）
     if (keyStack) {
       const next = keyStack.getNextBlock?.();
       if (next) {
@@ -331,6 +414,10 @@ function mount(container, onEvent, platform = {}) {
       return true;
     }
     return false;
+  };
+
+  const handleGlobalKeyUp = event => {
+    keyEvents.notifyKeyUp(event.key);
   };
 
   const handleGlobalKeyDown = event => {
@@ -348,6 +435,7 @@ function mount(container, onEvent, platform = {}) {
     }
   };
   document.addEventListener('keydown', handleGlobalKeyDown);
+  document.addEventListener('keyup', handleGlobalKeyUp);
   update();
 
   const actions = {
@@ -441,7 +529,7 @@ function mount(container, onEvent, platform = {}) {
       editor.dismissPopups();
     },
     keyPress(key) {
-      triggerKey(key, { allowSpaceFallbackSim: true });
+      triggerKey(key, { allowSpaceFallbackSim: true, isVirtual: true });
     },
     projectCreate(name) {
       simulator.stopSimulation(true);
@@ -482,6 +570,10 @@ function mount(container, onEvent, platform = {}) {
       clearTimeout(projectSyncTimer);
       simulator.stopSimulation(true);
       document.removeEventListener('keydown', handleGlobalKeyDown);
+      document.removeEventListener('keyup', handleGlobalKeyUp);
+      for (const timer of virtualKeyTimers.values()) clearTimeout(timer);
+      virtualKeyTimers.clear();
+      pressedKeys.clear();
       const device = state.connectedDevice.value;
       if (device) void bluetooth.disconnectDevice(device.id);
       execution.dispose();

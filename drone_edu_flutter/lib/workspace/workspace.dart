@@ -275,8 +275,11 @@ class WorkspaceController extends ChangeNotifier {
             .toDouble();
 
     if (!wasActive && isActive) {
-      flightTrail.clear();
-      _resetFlightStats();
+      // 仅当飞机从原点地面开始新任务时清空旧轨迹；空中连续按键操作保留完整飞行轨迹
+      if (z <= 0.05 && x.abs() < 0.05 && y.abs() < 0.05) {
+        flightTrail.clear();
+        _resetFlightStats();
+      }
     }
     if (wasActive && !isActive) {
       _finalizeFlightStats(x, y);

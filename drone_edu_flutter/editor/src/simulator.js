@@ -44,6 +44,39 @@ export function createSimulator(state, editor, showStatus, update) {
   let pauseResumeResolvers = [];
   let activeCommand = '';
   let timeScale = 1; // Strictly 1x (1:1 real-time) by default; user can switch 1x/2x/5x/10x
+  const pendingSimQueue = [];
+
+  // 持久化的 3D 模拟机位姿：按键事件触发多段控制时（空格起飞 → ↑前进 → →右移 → a降落）保持当前高度与坐标，不再重置坠机
+  const simState = {
+    x: 0,
+    y: 0,
+    alt: 0,
+    yaw: 0,
+    voltage: 4.02,
+    flyspeedCm: FW.DEFAULT_SPEED_CM,
+    airborne: false,
+  };
+
+  function resetSimStateValues() {
+    simState.x = 0;
+    simState.y = 0;
+    simState.alt = 0;
+    simState.yaw = 0;
+    simState.voltage = 4.02;
+    simState.flyspeedCm = FW.DEFAULT_SPEED_CM;
+    simState.airborne = false;
+  }
+
+  function stackHasUrgentStop(block) {
+    let cur = block;
+    while (cur) {
+      if (cur.type === 'drone_emergency_stop' || cur.type === 'drone_land_drone') {
+        return true;
+      }
+      cur = cur.getNextBlock?.();
+    }
+    return false;
+  }
 
   const updateSimData = (values) => {
     const patch = { ...values };
@@ -265,6 +298,7 @@ export function createSimulator(state, editor, showStatus, update) {
   }
 
   function stopSimulation(silent = false) {
+    pendingSimQueue.length = 0;
     if (!simulating && !activeRun) return;
     paused = false;
     stepCredits = 0;
@@ -287,6 +321,7 @@ export function createSimulator(state, editor, showStatus, update) {
 
   function resetSimulator(silent = false) {
     stopSimulation(true);
+    resetSimStateValues();
     updateSimData({
       ...(state.connectedDevice?.value ? {} : { voltage: 0 }),
       laserHeight: 0,
@@ -316,7 +351,15 @@ export function createSimulator(state, editor, showStatus, update) {
       return;
     }
     if (simulating && overrideStartBlock) {
-      stopSimulation(true);
+      if (stackHasUrgentStop(overrideStartBlock)) {
+        pendingSimQueue.length = 0;
+        stopSimulation(true);
+      } else {
+        if (pendingSimQueue.length < 8) {
+          pendingSimQueue.push(overrideStartBlock);
+        }
+        return;
+      }
     }
     if (state.isExecuting.value) {
       showStatus(
@@ -329,12 +372,26 @@ export function createSimulator(state, editor, showStatus, update) {
     const workspace = editor.blocklyWorkspace.value;
     if (!workspace) return;
 
+    const isEventContinuation = overrideStartBlock != null;
     let nextBlock = overrideStartBlock;
     if (!nextBlock) {
       const runStack = workspace
         .getTopBlocks(true)
         .find((b) => b.type === 'drone_when_run_clicked');
       if (!runStack) {
+        const hasKeyStacks = workspace
+          .getTopBlocks(true)
+          .some((b) => b.type === 'drone_when_key_pressed');
+        if (hasKeyStacks) {
+          showStatus(
+            {
+              zh: '当前为按键遥控程序：请直接按键盘（空格起飞、方向键移动、A 降落）或点击下方虚拟按键开始模拟',
+              en: 'Keyboard control program: press Space/Arrows/A or tap the virtual key bar to fly',
+            },
+            'info',
+          );
+          return;
+        }
         showStatus(t('status.noRunBlockFound'), 'warning');
         return;
       }
@@ -368,43 +425,58 @@ export function createSimulator(state, editor, showStatus, update) {
     if (state.isSimulating) state.isSimulating.value = true;
     paused = false;
     stepCredits = 0;
-    state.updateVariables?.([]);
-    activeCommand = locale.value === 'zh-CN' ? '飞控自检中…' : 'Pre-flight check…';
+    if (!isEventContinuation) {
+      state.updateVariables?.([]);
+      resetSimStateValues();
+    }
+    activeCommand = locale.value === 'zh-CN' ? '准备执行…' : 'Preparing…';
 
     // Exact 1:1 firmware state (meters, degrees, cm/s)
-    let x = 0;
-    let y = 0;
-    let alt = 0;
-    let yaw = 0;
-    let voltage = 4.02;
-    let flyspeedCm = FW.DEFAULT_SPEED_CM; // 30 cm/s exact default from pzstudio_unpack.cpp!
-    let airborne = false;
+    // 按键/点击事件连续触发时继承当前空中状态，防止按上箭头直接归零坠机！
+    let x = simState.x;
+    let y = simState.y;
+    let alt = simState.alt;
+    let yaw = simState.yaw;
+    let voltage = simState.voltage;
+    let flyspeedCm = simState.flyspeedCm;
+    let airborne = simState.airborne;
     let warnedNotAirborne = false;
 
-    updateSimData({
-      voltage,
-      laserHeight: 0,
-      pressureAltitude: 0,
-      obstacleLaser: 2.0,
-      opticalFlowX: 0,
-      opticalFlowY: 0,
-      gyroZ: 0,
-      simPitch: 0,
-      simRoll: 0,
-      simSpeed: 0,
-      ledR: 14,
-      ledG: 165,
-      ledB: 233,
-    });
-    update();
+    const syncSimState = () => {
+      simState.x = x;
+      simState.y = y;
+      simState.alt = alt;
+      simState.yaw = yaw;
+      simState.voltage = voltage;
+      simState.flyspeedCm = flyspeedCm;
+      simState.airborne = airborne;
+    };
 
-    showStatus(
-      {
-        zh: `开始 1:1 三维试飞（默认速度 ${flyspeedCm}cm/s，可在3D视图调节倍速）`,
-        en: `Starting 1:1 3D flight simulation (default ${flyspeedCm}cm/s)`,
-      },
-      'info',
-    );
+    if (!isEventContinuation) {
+      updateSimData({
+        voltage,
+        laserHeight: 0,
+        pressureAltitude: 0,
+        obstacleLaser: 2.0,
+        opticalFlowX: 0,
+        opticalFlowY: 0,
+        gyroZ: 0,
+        simPitch: 0,
+        simRoll: 0,
+        simSpeed: 0,
+        ledR: 14,
+        ledG: 165,
+        ledB: 233,
+      });
+      showStatus(
+        {
+          zh: `开始 1:1 三维试飞（默认速度 ${flyspeedCm}cm/s，可在3D视图调节倍速）`,
+          en: `Starting 1:1 3D flight simulation (default ${flyspeedCm}cm/s)`,
+        },
+        'info',
+      );
+    }
+    update();
 
     const checkActive = () => {
       if (run.signal.aborted || !simulating) {
@@ -780,7 +852,27 @@ export function createSimulator(state, editor, showStatus, update) {
         }
       }
       checkActive();
+      syncSimState();
     };
+
+    const waitForKey = async (key) => {
+      checkActive();
+      const keyLabel = state.keyEvents?.formatKeyLabel?.(key) ?? String(key);
+      const isZh = locale.value === 'zh-CN';
+      activeCommand = isZh ? `等待按键 ${keyLabel}` : `Wait key ${keyLabel}`;
+      showStatus(
+        {
+          zh: `[1:1模拟] 悬停等待按下「${keyLabel}」…`,
+          en: `[1:1 Sim] Hovering, waiting for "${keyLabel}"…`,
+        },
+        'info',
+      );
+      update();
+      await state.keyEvents.waitForKey(key, run.signal);
+      checkActive();
+    };
+
+    const isKeyPressed = (key) => Boolean(state.keyEvents?.isKeyPressed?.(key));
 
     try {
       const asyncFunc = new Function(
@@ -788,10 +880,13 @@ export function createSimulator(state, editor, showStatus, update) {
         'stepGate',
         'sensors',
         'checkLoop',
+        'waitForKey',
+        'isKeyPressed',
         `return (async () => { const __readVars = ${varReader}; ${code}\nawait stepGate(null, __readVars(), true); })();`,
       );
-      await asyncFunc(executeSimCommand, stepGate, state.sensorData, checkLoop);
-      if (simulating && !run.signal.aborted) {
+      await asyncFunc(executeSimCommand, stepGate, state.sensorData, checkLoop, waitForKey, isKeyPressed);
+      syncSimState();
+      if (simulating && !run.signal.aborted && !isEventContinuation) {
         const distFromHome = Math.hypot(x, y);
         showStatus(
           {
@@ -802,13 +897,15 @@ export function createSimulator(state, editor, showStatus, update) {
         );
       }
     } catch (error) {
-      if (!String(error?.message || '').includes('Simulation stopped')) {
+      syncSimState();
+      if (!String(error?.message || '').includes('Simulation stopped') && !String(error?.message || '').includes('Execution was stopped')) {
         showStatus(
           { zh: `模拟执行出错: ${error.message}`, en: `Simulation error: ${error.message}` },
           'error',
         );
       }
     } finally {
+      syncSimState();
       if (activeRun === run) {
         activeRun = null;
         simulating = false;
@@ -820,6 +917,14 @@ export function createSimulator(state, editor, showStatus, update) {
         updateSimData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
         workspace.highlightBlock(null);
         update();
+        if (pendingSimQueue.length > 0 && !run.signal.aborted) {
+          const nextQueued = pendingSimQueue.shift();
+          if (nextQueued) {
+            queueMicrotask(() => {
+              void simulateProgram(nextQueued);
+            });
+          }
+        }
       }
     }
   }

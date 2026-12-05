@@ -3,7 +3,7 @@ import { javascriptGenerator } from 'blockly/javascript';
 import { t } from './locale.js';
 import * as DroneProtocol from './drone-api.js';
 
-javascriptGenerator.addReservedWords('highlightBlock,stepGate,__readVars,executeCommand,sensors,checkLoop');
+javascriptGenerator.addReservedWords('highlightBlock,stepGate,__readVars,executeCommand,sensors,checkLoop,waitForKey,isKeyPressed');
 
 const responseWaitQueue = new Map();
 let responseWaitId = 0;
@@ -1230,6 +1230,17 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         }
     };
 
+    const waitForKey = async (key) => {
+      checkActive();
+      const keyLabel = state.keyEvents?.formatKeyLabel?.(key) ?? String(key);
+      updateExecutionStatus({ currentCommand: `等待按键 ${keyLabel}`, isWaiting: true });
+      showStatus(`⌨️ 悬停等待按下「${keyLabel}」…`, 'info');
+      await state.keyEvents.waitForKey(key, run.signal);
+      checkActive();
+      updateExecutionStatus({ isWaiting: false });
+    };
+    const isKeyPressed = (key) => Boolean(state.keyEvents?.isKeyPressed?.(key));
+
     try {
       if (!code.trim()) return;
       const asyncFunc = new Function(
@@ -1237,10 +1248,12 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         'stepGate',
         'sensors',
         'checkLoop',
+        'waitForKey',
+        'isKeyPressed',
         `return (async () => { const __readVars = ${varReader}; ${code}\nawait stepGate(null, __readVars(), true); })();`,
       );
       await Promise.race([
-        asyncFunc(wrappedExecuteCommand, stepGate, sensorData, checkLoop),
+        asyncFunc(wrappedExecuteCommand, stepGate, sensorData, checkLoop, waitForKey, isKeyPressed),
         interrupted,
       ]);
 
@@ -1371,6 +1384,20 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     }
   }
 
+  const pendingRealKeyQueue = [];
+  const stackContainsUrgent = (stacks) => {
+    for (const st of stacks) {
+      let cur = st.getNextBlock?.();
+      while (cur) {
+        if (cur.type === 'drone_emergency_stop' || cur.type === 'drone_land_drone') {
+          return true;
+        }
+        cur = cur.getNextBlock?.();
+      }
+    }
+    return false;
+  };
+
   async function handleKeyPress(event) {
     if (event.repeat || !connectedDevice.value || !blocklyWorkspace.value || event.target?.closest?.('input, textarea, [contenteditable=true]')) return;
     const now = Date.now();
@@ -1379,10 +1406,20 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     const keyPressStacks = blocklyWorkspace.value.getTopBlocks(true).filter(b => b.type === 'drone_when_key_pressed' && b.getFieldValue('KEY') === event.key);
     
     if (keyPressStacks.length > 0) {
+      const urgent = stackContainsUrgent(keyPressStacks);
       if (isExecuting.value) {
-        console.log('[中断] 按键事件触发，正在中断当前任务...');
-        stopProgram();
-        await new Promise(resolve => setTimeout(resolve, 100));
+        if (urgent) {
+          console.log('[中断] 紧急/降落按键触发，立即中断当前任务...');
+          pendingRealKeyQueue.length = 0;
+          stopProgram();
+          await new Promise(resolve => setTimeout(resolve, 100));
+        } else {
+          if (pendingRealKeyQueue.length < 6) {
+            pendingRealKeyQueue.push(event.key);
+            showStatus(`⌨️ 已加入连续执行队列: ${event.key === ' ' ? '空格' : event.key}`, 'info');
+          }
+          return;
+        }
       }
 
       showStatus(`⌨️ 按下按键: ${event.key === ' ' ? '空格' : event.key}`, 'info');
@@ -1408,16 +1445,24 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         }
       } finally {
         setIsExecuting(false);
+        updateExecutionStatus({ currentCommand: '', isWaiting: false });
         resetAutoLandTimer();
         if (blocklyWorkspace.value) blocklyWorkspace.value.highlightBlock(null);
         responseWaitQueue.clear();
         if (currentExecutionAborter.value) currentExecutionAborter.value = null;
         logCommunication('SYSTEM', null, '--- Key Press Execution Finished ---');
+        if (pendingRealKeyQueue.length > 0 && connectedDevice.value) {
+          const nextKey = pendingRealKeyQueue.shift();
+          queueMicrotask(() => {
+            void handleKeyPress({ key: nextKey, repeat: false, target: null });
+          });
+        }
       }
     }
   }
 
   function stopProgram() {
+    pendingRealKeyQueue.length = 0;
     if (!isExecuting.value) return;
     stopRealPoseAnim();
     runningCode?.abort();
@@ -1511,6 +1556,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     logCommunication('SYSTEM', null, 'Communication log has been cleared after emergency stop.');
 
     showStatus(`🛑 ${t('status.sendingEmergencyStop')}`, 'warning');
+    pendingRealKeyQueue.length = 0;
     stopRealPoseAnim();
     realPose.alt = 0;
     emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
@@ -1601,6 +1647,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     reconnectLast,
     resetRealPose,
     dispose() {
+      pendingRealKeyQueue.length = 0;
       stopRealPoseAnim();
       debugPaused = false;
       debugStepCredits = 0;
