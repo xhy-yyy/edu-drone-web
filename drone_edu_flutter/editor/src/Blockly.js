@@ -445,12 +445,92 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
     const ws = blocklyWorkspace.value;
     const tpl = TEMPLATE_WORKSPACES[templateId];
     if (!ws || !tpl) return;
-    serialization.workspaces.load(tpl.state, ws);
+
+    const currentState = serialization.workspaces.save(ws);
+    const currentTopBlocks = currentState?.blocks?.blocks ?? [];
+    const existingSensorTypes = [];
+    for (const blk of currentTopBlocks) {
+      if (blk?.type?.startsWith('drone_sensor_') && !existingSensorTypes.includes(blk.type)) {
+        existingSensorTypes.push(blk.type);
+      }
+    }
+
+    if (templateId === 'sensors') {
+      const nonSensorBlocks = currentTopBlocks.filter(
+        (b) => !b?.type?.startsWith('drone_sensor_'),
+      );
+      if (nonSensorBlocks.length > 0) {
+        const merged = JSON.parse(JSON.stringify(currentState));
+        const mergedBlocks = merged.blocks?.blocks ?? (merged.blocks = { languageVersion: 0, blocks: [] }).blocks;
+        const maxX = Math.max(60, ...nonSensorBlocks.map((b) => Number(b.x) || 60));
+        const sensorX = maxX + 360;
+        let nextY = 40;
+        for (const blk of mergedBlocks) {
+          if (blk?.type?.startsWith('drone_sensor_')) {
+            nextY = Math.max(nextY, (Number(blk.y) || 40) + 55);
+          }
+        }
+        let added = 0;
+        for (const sBlk of tpl.state?.blocks?.blocks ?? []) {
+          if (!existingSensorTypes.includes(sBlk.type)) {
+            mergedBlocks.push({ type: sBlk.type, x: sensorX, y: nextY });
+            nextY += 55;
+            added++;
+          }
+        }
+        serialization.workspaces.load(merged, ws);
+        ws.scrollCenter?.();
+        showStatus(
+          {
+            zh: added > 0
+              ? `已叠加传感器监测积木（+${added} 个，原有程序已保留）`
+              : '画布中已包含全部常用传感器监测积木',
+            en: added > 0
+              ? `Added ${added} sensor monitor blocks (existing program kept)`
+              : 'All sensor monitor blocks are already on the canvas',
+          },
+          'success',
+        );
+        return;
+      }
+      serialization.workspaces.load(tpl.state, ws);
+      ws.scrollCenter?.();
+      showStatus(
+        {
+          zh: `已加载示例模板：${tpl.zh}`,
+          en: `Loaded template: ${tpl.en}`,
+        },
+        'success',
+      );
+      return;
+    }
+
+    const nextState = JSON.parse(JSON.stringify(tpl.state));
+    const nextBlocks = nextState.blocks?.blocks ?? [];
+    let preservedCount = 0;
+    if (existingSensorTypes.length > 0) {
+      const existingInTpl = new Set(nextBlocks.map((b) => b.type));
+      const maxX = Math.max(60, ...nextBlocks.map((b) => Number(b.x) || 60));
+      const sensorX = maxX + 360;
+      let sensorY = 40;
+      for (const sType of existingSensorTypes) {
+        if (existingInTpl.has(sType)) continue;
+        nextBlocks.push({ type: sType, x: sensorX, y: sensorY });
+        sensorY += 55;
+        preservedCount++;
+      }
+    }
+
+    serialization.workspaces.load(nextState, ws);
     ws.scrollCenter?.();
     showStatus(
       {
-        zh: `已加载示例模板：${tpl.zh}`,
-        en: `Loaded template: ${tpl.en}`,
+        zh: preservedCount > 0
+          ? `已加载示例模板：${tpl.zh}（已保留 ${preservedCount} 个传感器监测）`
+          : `已加载示例模板：${tpl.zh}`,
+        en: preservedCount > 0
+          ? `Loaded template: ${tpl.en} (kept ${preservedCount} sensor monitors)`
+          : `Loaded template: ${tpl.en}`,
       },
       'success',
     );

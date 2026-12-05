@@ -1140,13 +1140,13 @@ class _WorkspacePageState extends State<WorkspacePage> {
       (
         id: 'sensors',
         category: 'mission',
-        tag: text('遥测面板', 'Telemetry'),
+        tag: text('常驻叠加', 'Telemetry'),
         icon: Icons.sensors_rounded,
         accent: const Color(0xFF0D9488),
         title: text('传感器实时监测面板', 'Live Sensor Monitor'),
         desc: text(
-          '一键放置电压、激光定高、避障激光、光流、陀螺仪与二维码 ID 积木，激活遥测。',
-          'Place voltage, laser, obstacle, optical flow, gyro, and QR ID blocks.',
+          '一键叠加电压、激光、避障、光流、陀螺仪与二维码监测积木（切换其他示例时自动保留）。',
+          'Overlay live sensor monitor blocks (automatically preserved when switching templates).',
         ),
       ),
     ];
