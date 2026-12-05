@@ -265,10 +265,13 @@ class WorkspaceController extends ChangeNotifier {
   }
 
   void _recordTrailPoint(bool wasActive, bool isActive) {
-    final x = (readings['opticalFlowX'] ?? 0).toDouble();
-    final y = (readings['opticalFlowY'] ?? 0).toDouble();
+    final x = (readings['viewX'] ?? readings['opticalFlowX'] ?? 0).toDouble();
+    final y = (readings['viewY'] ?? readings['opticalFlowY'] ?? 0).toDouble();
     final z =
-        (readings['laserHeight'] ?? readings['pressureAltitude'] ?? 0)
+        (readings['viewAlt'] ??
+                readings['laserHeight'] ??
+                readings['pressureAltitude'] ??
+                0)
             .toDouble();
 
     if (!wasActive && isActive) {

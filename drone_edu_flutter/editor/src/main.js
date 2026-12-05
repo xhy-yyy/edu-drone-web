@@ -82,6 +82,7 @@ function mount(container, onEvent, platform = {}) {
       voltage: 0, pressureAltitude: 0, opticalFlowX: 0, opticalFlowY: 0, laserHeight: 0,
       obstacleLaser: 0, accelX: 0, accelY: 0, accelZ: 0, gyroX: 0, gyroY: 0, gyroZ: 0,
       qrCodeId: 0, offsetX: 0, offsetY: 0,
+      viewX: 0, viewY: 0, viewAlt: 0, viewYaw: 0,
       simPitch: 0, simRoll: 0, simSpeed: 0, ledR: 14, ledG: 165, ledB: 233,
     },
     executionStatus: { currentCommand: '', progress: 0, isWaiting: false },
@@ -384,7 +385,10 @@ function mount(container, onEvent, platform = {}) {
       else if (state.isExecuting.value) execution.stepExecution();
     },
     resetSim() {
-      if (!state.isExecuting.value) simulator.resetSimulator(false);
+      if (!state.isExecuting.value) {
+        execution.resetRealPose?.();
+        simulator.resetSimulator(false);
+      }
     },
     simTimeScale(value) {
       simulator.setTimeScale(value);

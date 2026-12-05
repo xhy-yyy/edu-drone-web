@@ -45,6 +45,15 @@ export function createSimulator(state, editor, showStatus, update) {
   let activeCommand = '';
   let timeScale = 1; // Strictly 1x (1:1 real-time) by default; user can switch 1x/2x/5x/10x
 
+  const updateSimData = (values) => {
+    const patch = { ...values };
+    if ('opticalFlowX' in values) patch.viewX = values.opticalFlowX;
+    if ('opticalFlowY' in values) patch.viewY = values.opticalFlowY;
+    if ('laserHeight' in values) patch.viewAlt = values.laserHeight;
+    if ('gyroZ' in values) patch.viewYaw = values.gyroZ;
+    state.updateSensorData(patch);
+  };
+
   const isSimulating = () => simulating;
   const isPaused = () => paused;
   const getActiveCommand = () => activeCommand;
@@ -265,7 +274,7 @@ export function createSimulator(state, editor, showStatus, update) {
     simulating = false;
     if (state.isSimulating) state.isSimulating.value = false;
     activeCommand = '';
-    state.updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+    updateSimData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
     editor.blocklyWorkspace.value?.highlightBlock(null);
     update();
     if (!silent) {
@@ -278,7 +287,7 @@ export function createSimulator(state, editor, showStatus, update) {
 
   function resetSimulator(silent = false) {
     stopSimulation(true);
-    state.updateSensorData({
+    updateSimData({
       ...(state.connectedDevice?.value ? {} : { voltage: 0 }),
       laserHeight: 0,
       pressureAltitude: 0,
@@ -372,7 +381,7 @@ export function createSimulator(state, editor, showStatus, update) {
     let airborne = false;
     let warnedNotAirborne = false;
 
-    state.updateSensorData({
+    updateSimData({
       voltage,
       laserHeight: 0,
       pressureAltitude: 0,
@@ -472,7 +481,7 @@ export function createSimulator(state, editor, showStatus, update) {
             signal: run.signal,
             onStep: (frac, v) => {
               const curAlt = startAlt + deltaAlt * frac;
-              state.updateSensorData({
+              updateSimData({
                 laserHeight: curAlt,
                 pressureAltitude: curAlt,
                 simSpeed: v,
@@ -507,7 +516,7 @@ export function createSimulator(state, editor, showStatus, update) {
             signal: run.signal,
             onStep: (frac, v) => {
               const curAlt = Math.max(0, startAlt * (1 - frac));
-              state.updateSensorData({
+              updateSimData({
                 laserHeight: curAlt,
                 pressureAltitude: curAlt,
                 simSpeed: v,
@@ -516,7 +525,7 @@ export function createSimulator(state, editor, showStatus, update) {
           });
           alt = 0;
           airborne = false;
-          state.updateSensorData({ laserHeight: 0, pressureAltitude: 0, simSpeed: 0 });
+          updateSimData({ laserHeight: 0, pressureAltitude: 0, simSpeed: 0 });
           break;
         }
         case 'fly_direction': {
@@ -568,7 +577,7 @@ export function createSimulator(state, editor, showStatus, update) {
               signal: run.signal,
               onStep: (frac, v) => {
                 const curAlt = startAlt + actualDelta * frac;
-                state.updateSensorData({
+                updateSimData({
                   laserHeight: curAlt,
                   pressureAltitude: curAlt,
                   simSpeed: v,
@@ -643,7 +652,7 @@ export function createSimulator(state, editor, showStatus, update) {
                   -FW.MAX_LEAN_DEG,
                   Math.min(FW.MAX_LEAN_DEG, accelTilt * 0.75 + dragTrim),
                 );
-                state.updateSensorData({
+                updateSimData({
                   opticalFlowX: startX + dx * frac,
                   opticalFlowY: startY + dy * frac,
                   simPitch: pitchSign * lean,
@@ -679,7 +688,7 @@ export function createSimulator(state, editor, showStatus, update) {
             accel: FW.YAW_ACC_DEG_S2,
             signal: run.signal,
             onStep: (frac) => {
-              state.updateSensorData({
+              updateSimData({
                 gyroZ: startYaw + sign * angle * frac,
                 simPitch: 0,
                 simRoll: 0,
@@ -688,7 +697,7 @@ export function createSimulator(state, editor, showStatus, update) {
             },
           });
           yaw = (((startYaw + sign * angle) % 360) + 360) % 360;
-          state.updateSensorData({ gyroZ: yaw });
+          updateSimData({ gyroZ: yaw });
           break;
         }
         case 'wait': {
@@ -698,7 +707,7 @@ export function createSimulator(state, editor, showStatus, update) {
             isZh ? `[1:1模拟] 悬停等待 ${sec} 秒` : `[1:1 Sim] Hovering ${sec}s`,
             'info',
           );
-          state.updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+          updateSimData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
           update();
           await sleepSimSeconds(sec, run.signal);
           break;
@@ -724,7 +733,7 @@ export function createSimulator(state, editor, showStatus, update) {
           const g = Math.max(0, Math.min(255, Number(params.G) || 0));
           const b = Math.max(0, Math.min(255, Number(params.B) || 0));
           activeCommand = `RGB(${r},${g},${b})`;
-          state.updateSensorData({ ledR: r, ledG: g, ledB: b });
+          updateSimData({ ledR: r, ledG: g, ledB: b });
           showStatus(
             isZh
               ? `[1:1模拟] 机载大灯切换为 RGB(${r}, ${g}, ${b})`
@@ -783,7 +792,7 @@ export function createSimulator(state, editor, showStatus, update) {
         stepCredits = 0;
         flushPauseWaiters();
         activeCommand = '';
-        state.updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+        updateSimData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
         workspace.highlightBlock(null);
         update();
       }

@@ -84,6 +84,161 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   let debugStepCredits = 0;
   let debugWaiters = [];
 
+  // 真机 3D 画面专用位姿（与原始光流速度 opticalFlowX/Y 和原始角速度 gyroZ 彻底隔离，防止真机画面乱飘）
+  const realPose = { x: 0, y: 0, alt: 0, yaw: 0, speedCm: 30 };
+  let poseAnimTimer = null;
+
+  const emitRealPose = (extra = {}) => {
+    if (state.isSimulating?.value) return;
+    updateSensorData({
+      viewX: realPose.x,
+      viewY: realPose.y,
+      viewAlt: realPose.alt,
+      viewYaw: realPose.yaw,
+      ...extra,
+    });
+  };
+
+  const stopRealPoseAnim = () => {
+    if (poseAnimTimer) {
+      clearInterval(poseAnimTimer);
+      poseAnimTimer = null;
+    }
+    if (!state.isSimulating?.value) {
+      updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+    }
+  };
+
+  const resetRealPose = () => {
+    stopRealPoseAnim();
+    realPose.x = 0;
+    realPose.y = 0;
+    realPose.alt = 0;
+    realPose.yaw = 0;
+    emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+  };
+
+  const planRealPose = (blockId, params = {}) => {
+    const rad = (realPose.yaw * Math.PI) / 180;
+    if (blockId === 'take_off') {
+      const hM = Math.max(0, Math.min(3.0, (Number(params.HEIGHT) || 100) / 100));
+      const dist = Math.abs(hM - realPose.alt);
+      return {
+        x: realPose.x,
+        y: realPose.y,
+        alt: hM,
+        yaw: realPose.yaw,
+        durationMs: Math.max(800, (dist / 0.45) * 1000),
+        pitch: 0,
+        roll: 0,
+        speedMs: 0.45,
+      };
+    }
+    if (blockId === 'land_drone' || blockId === 'emergency_stop') {
+      const velM = blockId === 'emergency_stop'
+        ? 0.8
+        : Math.max(0.1, Math.min(1.0, (Number(params.SPEED) || 30) / 100));
+      return {
+        x: realPose.x,
+        y: realPose.y,
+        alt: 0,
+        yaw: realPose.yaw,
+        durationMs: Math.max(600, (realPose.alt / velM) * 1000),
+        pitch: 0,
+        roll: 0,
+        speedMs: velM,
+      };
+    }
+    if (blockId === 'fixed_point_current_tag_height' || blockId === 'fixed_point_current_position_height') {
+      const hM = Math.max(0, Math.min(3.0, (Number(params.HEIGHT) || 100) / 100));
+      return {
+        x: realPose.x,
+        y: realPose.y,
+        alt: hM,
+        yaw: realPose.yaw,
+        durationMs: Math.max(600, (Math.abs(hM - realPose.alt) / 0.45) * 1000),
+        pitch: 0,
+        roll: 0,
+        speedMs: 0.45,
+      };
+    }
+    if (blockId === 'fly_direction') {
+      const dir = String(params.DIRECTION || 'forward');
+      const distM = Math.max(0, (Number(params.DISTANCE) || 50) / 100);
+      const velM = Math.max(0.1, Math.min(3.0, realPose.speedCm / 100));
+      let nx = realPose.x;
+      let ny = realPose.y;
+      let nAlt = realPose.alt;
+      let pitch = 0;
+      let roll = 0;
+      if (dir === 'up') nAlt = Math.min(3.0, realPose.alt + distM);
+      else if (dir === 'down') nAlt = Math.max(0.1, realPose.alt - distM);
+      else if (dir === 'forward') { nx += Math.sin(rad) * distM; ny += Math.cos(rad) * distM; pitch = -6; }
+      else if (dir === 'backward') { nx -= Math.sin(rad) * distM; ny -= Math.cos(rad) * distM; pitch = 6; }
+      else if (dir === 'right') { nx += Math.cos(rad) * distM; ny -= Math.sin(rad) * distM; roll = 6; }
+      else if (dir === 'left') { nx -= Math.cos(rad) * distM; ny += Math.sin(rad) * distM; roll = -6; }
+      return {
+        x: nx,
+        y: ny,
+        alt: nAlt,
+        yaw: realPose.yaw,
+        durationMs: Math.max(600, (distM / velM) * 1000),
+        pitch,
+        roll,
+        speedMs: velM,
+      };
+    }
+    if (blockId === 'rotate_drone') {
+      const sign = String(params.DIRECTION || 'clockwise') === 'clockwise' ? 1 : -1;
+      const angle = Math.max(0, Number(params.ANGLE) || 90);
+      return {
+        x: realPose.x,
+        y: realPose.y,
+        alt: realPose.alt,
+        yaw: realPose.yaw + sign * angle,
+        durationMs: Math.max(500, (angle / 56) * 1000),
+        pitch: 0,
+        roll: 0,
+        speedMs: 0,
+      };
+    }
+    return null;
+  };
+
+  const startRealPoseAnim = (plan) => {
+    stopRealPoseAnim();
+    if (!plan) return;
+    const start = { x: realPose.x, y: realPose.y, alt: realPose.alt, yaw: realPose.yaw };
+    const startedAt = performance.now();
+    poseAnimTimer = setInterval(() => {
+      if (state.isSimulating?.value) {
+        stopRealPoseAnim();
+        return;
+      }
+      const rawT = Math.min(0.95, (performance.now() - startedAt) / plan.durationMs);
+      const ease = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+      realPose.x = start.x + (plan.x - start.x) * ease;
+      realPose.y = start.y + (plan.y - start.y) * ease;
+      realPose.alt = start.alt + (plan.alt - start.alt) * ease;
+      realPose.yaw = start.yaw + (plan.yaw - start.yaw) * ease;
+      emitRealPose({
+        simPitch: plan.pitch,
+        simRoll: plan.roll,
+        simSpeed: plan.speedMs,
+      });
+    }, 40);
+  };
+
+  const finishRealPoseAnim = (plan) => {
+    stopRealPoseAnim();
+    if (!plan) return;
+    realPose.x = plan.x;
+    realPose.y = plan.y;
+    realPose.alt = plan.alt;
+    realPose.yaw = ((plan.yaw % 360) + 360) % 360;
+    emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+  };
+
   const isPaused = () => debugPaused;
   const flushDebugWaiters = () => {
     const list = debugWaiters;
@@ -741,6 +896,15 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       if (data.length === firmwareSensorLength) parsedData.qrCodeId = dataView.getFloat32(51, true);
       if (!Object.values(parsedData).every(Number.isFinite)) return;
       if (state.isSimulating?.value) return;
+      // 飞控 0x71 的 opticalFlowX/Y 是光流速度(cm/s)，gyroZ 是角速度/原始值，不能直接当 3D 世界坐标与航向；
+      // 仅在空闲时用合理的激光定高(0~5m, 地面5cm死区归零)同步 3D 高度，保持画面飞机稳固不乱飘。
+      if (!poseAnimTimer && !isExecuting.value) {
+        const lh = parsedData.laserHeight;
+        if (lh >= 0 && lh <= 5.0) {
+          realPose.alt = lh < 0.05 ? 0 : lh;
+          parsedData.viewAlt = realPose.alt;
+        }
+      }
       updateSensorData(parsedData);
       if (flightStatus.isFlying && !flightStatus.isLanding) checkVoltageInFlight();
       if (sensorPromiseResolver.value) {
@@ -934,9 +1098,19 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         await commandFunction(...commandArgs);
       }
 
+      const posePlan = planRealPose(blockId, params);
+      if (posePlan) startRealPoseAnim(posePlan);
+
       updateExecutionStatus({ isWaiting: true });
-      await waitPromise;
-      updateExecutionStatus({ isWaiting: false });
+      try {
+        await waitPromise;
+        if (posePlan) finishRealPoseAnim(posePlan);
+      } catch (err) {
+        stopRealPoseAnim();
+        throw err;
+      } finally {
+        updateExecutionStatus({ isWaiting: false });
+      }
 
       if (blockId === 'unlock_drone') {
         updateFlightStatus({ isArmed: true });
@@ -955,6 +1129,15 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     } else {
       logCommunication('SENT', null, settingDescription);
       await commandFunction(...commandArgs);
+      if (blockId === 'set_flight_speed') {
+        realPose.speedCm = Math.max(5, Math.min(300, Number(params?.SPEED) || 30));
+      } else if (blockId === 'set_aircraft_light_rgb') {
+        updateSensorData({
+          ledR: Math.max(0, Math.min(255, Math.round(Number(params?.R) || 0))),
+          ledG: Math.max(0, Math.min(255, Math.round(Number(params?.G) || 0))),
+          ledB: Math.max(0, Math.min(255, Math.round(Number(params?.B) || 0))),
+        });
+      }
     }
   }
 
@@ -1218,6 +1401,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
 
   function stopProgram() {
     if (!isExecuting.value) return;
+    stopRealPoseAnim();
     runningCode?.abort();
     showStatus(`🛑 ${t('status.stoppingProgram')}`, 'warning');
     logCommunication('SYSTEM', null, 'Program execution stopped by user.');
@@ -1246,6 +1430,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       if (!nextBlock) return showStatus(t('status.noRunnableBlocks'), 'info');
 
       setIsExecuting(true);
+      if (!flightStatus.isFlying) resetRealPose();
       showStatus(t('status.programStarting'), 'info');
       logCommunication('SYSTEM', null, '--- Program Execution Started (Run Button) ---');
       updateFlightStatus({ isFlying: false, isLanding: false, lowVoltageWarned: false, lastVoltageCheck: 0 });
@@ -1308,6 +1493,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     logCommunication('SYSTEM', null, 'Communication log has been cleared after emergency stop.');
 
     showStatus(`🛑 ${t('status.sendingEmergencyStop')}`, 'warning');
+    stopRealPoseAnim();
+    realPose.alt = 0;
+    emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
     runningCode?.abort();
     currentCommandPriority = COMMAND_PRIORITY.EMERGENCY_LAND;
     if (currentExecutionAborter.value) {
@@ -1356,6 +1544,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   const connectDevice = async (deviceId) => {
     clearTimeout(legacySensorTimer);
     stopTelemetryPolling();
+    resetRealPose();
     receiveBuffer = new Uint8Array(0);
     communicationLog.length = 0;
     console.log(`%c[连接设备] ${t('logs.connectingDevice')} ${deviceId}，${t('logs.bufferMonitoring')}`, 'color: blue; font-weight: bold;');
@@ -1370,6 +1559,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   const reconnectLast = async () => {
     clearTimeout(legacySensorTimer);
     stopTelemetryPolling();
+    resetRealPose();
     receiveBuffer = new Uint8Array(0);
     communicationLog.length = 0;
     startBufferMonitoring();
@@ -1391,7 +1581,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     handleKeyPress,
     connectDevice,
     reconnectLast,
+    resetRealPose,
     dispose() {
+      stopRealPoseAnim();
       debugPaused = false;
       debugStepCredits = 0;
       flushDebugWaiters();

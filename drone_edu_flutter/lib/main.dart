@@ -1584,11 +1584,24 @@ class _WorkspacePageState extends State<WorkspacePage> {
               final connected = controller.connected != null;
               final showKeysBar =
                   manualVirtualKeys || controller.activeKeys.isNotEmpty;
-          final x = (controller.readings['opticalFlowX'] ?? 0).toDouble();
-          final y = (controller.readings['opticalFlowY'] ?? 0).toDouble();
-          final heading = (controller.readings['gyroZ'] ?? 0).toDouble();
+          final x =
+              (controller.readings['viewX'] ??
+                      controller.readings['opticalFlowX'] ??
+                      0)
+                  .toDouble();
+          final y =
+              (controller.readings['viewY'] ??
+                      controller.readings['opticalFlowY'] ??
+                      0)
+                  .toDouble();
+          final heading =
+              (controller.readings['viewYaw'] ??
+                      controller.readings['gyroZ'] ??
+                      0)
+                  .toDouble();
           final alt =
-              (controller.readings['laserHeight'] ??
+              (controller.readings['viewAlt'] ??
+                      controller.readings['laserHeight'] ??
                       controller.readings['pressureAltitude'] ??
                       0)
                   .toDouble();
@@ -2688,16 +2701,26 @@ class _WorkspacePageState extends State<WorkspacePage> {
               ValueListenableBuilder<int>(
                 valueListenable: controller.telemetryTick,
                 builder: (context, _, _) {
-                  final lx = (controller.readings['opticalFlowX'] ?? 0)
-                      .toDouble();
-                  final ly = (controller.readings['opticalFlowY'] ?? 0)
-                      .toDouble();
-                  final lHeading = (controller.readings['gyroZ'] ?? 0)
-                      .toDouble();
+                  final lx =
+                      (controller.readings['viewX'] ??
+                              controller.readings['opticalFlowX'] ??
+                              0)
+                          .toDouble();
+                  final ly =
+                      (controller.readings['viewY'] ??
+                              controller.readings['opticalFlowY'] ??
+                              0)
+                          .toDouble();
+                  final lHeading =
+                      (controller.readings['viewYaw'] ??
+                              controller.readings['gyroZ'] ??
+                              0)
+                          .toDouble();
                   final lVoltage = (controller.readings['voltage'] ?? 0)
                       .toDouble();
                   final lAlt =
-                      (controller.readings['laserHeight'] ??
+                      (controller.readings['viewAlt'] ??
+                              controller.readings['laserHeight'] ??
                               controller.readings['pressureAltitude'] ??
                               0)
                           .toDouble();
