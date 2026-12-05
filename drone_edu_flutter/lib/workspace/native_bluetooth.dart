@@ -219,6 +219,11 @@ class NativeBluetooth {
   }
 
   GATTCharacteristicWriteType _writeTypeFor(GATTCharacteristic characteristic) {
+    if (characteristic.properties.contains(
+      GATTCharacteristicProperty.writeWithoutResponse,
+    )) {
+      return GATTCharacteristicWriteType.withoutResponse;
+    }
     if (characteristic.properties.contains(GATTCharacteristicProperty.write)) {
       return GATTCharacteristicWriteType.withResponse;
     }
