@@ -143,8 +143,8 @@ const List<BlockGuideItem> kBlockGuideItems = [
     paramsEn: 'R, G, B channels',
     rangeZh: '每通道 0–255',
     rangeEn: '0–255 per channel',
-    tipZh: '例如红 (255,0,0)、绿 (0,255,0)、蓝 (0,120,255)，3D 试飞场同步变色。',
-    tipEn: 'Changes onboard LED color (reflected live in the 3D view).',
+    tipZh: '例如红 (255,0,0)、绿 (0,255,0)、蓝 (0,120,255)；发送时自动映射为飞控 0–100% 亮度，地面与飞行中均可控制。',
+    tipEn: 'Auto-maps 0–255 RGB to the firmware 0–100% LED brightness scale.',
   ),
   BlockGuideItem(
     category: 'setting',

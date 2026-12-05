@@ -191,12 +191,23 @@ export async function switchPrevOpenMvMode(mode) {
   return sendBluetoothData(data, `切换前OpenMV模式 - 模式: ${mode}`);
 }
 
-// 修复：设置飞机大灯RGB指令 - RGB值在字节6-8位置，函数名修正为驼峰命名
+// 适配飞控 pzstudio_unpack.cpp:425 -> Commulink.cpp:38 -> drv_LED.cpp:16-30：
+// 飞控底层 set_LedBrightness 只接受 0-100 亮度百分比（>100 的通道会被直接忽略），
+// 因此将积木输入的标准 0-255 RGB 自动线性映射为 0-100 写入字节 6-8。
+function toFirmwareLedPercent(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round((Math.max(0, Math.min(255, n)) / 255) * 100);
+}
+
 export async function setAircraftLightRgb(r, g, b) {
+  const rPct = toFirmwareLedPercent(r);
+  const gPct = toFirmwareLedPercent(g);
+  const bPct = toFirmwareLedPercent(b);
   const data = new Uint8Array(16);
-  data.set([0xAA, 0xFA, 0x26, 0x14, 0x00, 0x00, r & 0xFF, g & 0xFF, b & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data.set([0xAA, 0xFA, 0x26, 0x14, 0x00, 0x00, rPct, gPct, bPct, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `设置飞机大灯RGB - R:${r}, G:${g}, B:${b}`);
+  return sendBluetoothData(data, `设置飞机大灯RGB - R:${r}(${rPct}%), G:${g}(${gPct}%), B:${b}(${bPct}%)`);
 }
 
 // 修复：设置编程台标签指令 - 确保16字节格式

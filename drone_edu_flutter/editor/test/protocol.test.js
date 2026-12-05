@@ -83,6 +83,8 @@ test('PZ Bluetooth uses the original flight command frames and cleans up disconn
   await protocol.controlDroneServo(90); // little-endian uint16: 0x5A, 0x00
   await protocol.qrCodeCalibrationOffset(1.5, -2.25); // big-endian float32
   await protocol.fixedPointCurrentPositionHeight(150.0); // big-endian float32
+  await protocol.setAircraftLightRgb(255, 128, 0); // scaled 0-255 -> firmware 0-100%
+  await protocol.setAircraftLightRgb(300, -10, 64); // clamped & scaled
   const beFloat = v => {
     const b = new ArrayBuffer(4);
     new DataView(b).setFloat32(0, v, false);
@@ -95,6 +97,8 @@ test('PZ Bluetooth uses the original flight command frames and cleans up disconn
     packet(0xf8, [90, 0]),
     packet(0xf5, [...beFloat(1.5), ...beFloat(-2.25)]),
     packet(0xa8, [...beFloat(150.0)]),
+    packet(0x26, [0x14, 0, 0, 100, 50, 0]),
+    packet(0x26, [0x14, 0, 0, 100, 0, 25]),
   ]);
 
   characteristic.dispatchEvent(new Event('characteristicvaluechanged'));
