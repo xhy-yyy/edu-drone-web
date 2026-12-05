@@ -1044,13 +1044,13 @@ class _WorkspacePageState extends State<WorkspacePage> {
       (
         id: 'zigzag',
         category: 'flight',
-        tag: text('绕障', 'Slalom'),
+        tag: text('绕桩', 'Slalom'),
         icon: Icons.route_rounded,
         accent: const Color(0xFF2563EB),
-        title: text('S 形蛇形绕障', 'Zigzag Slalom Course'),
+        title: text('S 形绕桩航线', 'S-Curve Slalom Path'),
         desc: text(
-          '前进与左右横移交替并配合变色灯光，适合穿桩绕障与 3D 场地演示。',
-          'Alternating forward and lateral strafes with color cues.',
+          '前进与左右横移交替并配合变色灯光，适合已知间距的绕桩航线演示。',
+          'Alternating forward and lateral strafes with LED cues for slalom cones.',
         ),
       ),
       (
@@ -1068,13 +1068,37 @@ class _WorkspacePageState extends State<WorkspacePage> {
       (
         id: 'keyboard',
         category: 'logic',
-        tag: text('多按键事件', 'Keyboard'),
+        tag: text('连续遥控', 'Keyboard'),
         icon: Icons.keyboard_rounded,
         accent: const Color(0xFF4F46E5),
-        title: text('键盘遥控飞行（多事件控制）', 'Keyboard Interactive Control'),
+        title: text('键盘连续遥控（多事件入口）', 'Continuous Keyboard Control'),
         desc: text(
-          '空格起飞、方向键前后左右、A 降落、B 急停，支持电脑键盘与虚拟按键即按即飞。',
-          'Space takeoff, arrows move, A land, B e-stop via keyboard or key bar.',
+          '空格起飞后，方向键空中连续飞行、A 降落、B 急停，支持物理键盘与虚拟按键。',
+          'Space takeoff, arrows fly continuously in mid-air, A land, B e-stop.',
+        ),
+      ),
+      (
+        id: 'step_key_mission',
+        category: 'logic',
+        tag: text('过程事件', 'In-Process'),
+        icon: Icons.touch_app_rounded,
+        accent: const Color(0xFFD97706),
+        title: text('按键分段任务（过程中等待按键）', 'Step-by-Step Key Mission'),
+        desc: text(
+          '起飞后在程序中间用「等待按下 ↑ / → / A」分段触发每步动作，演示过程内事件。',
+          'Hover mid-program waiting for Up / Right / A keys to advance each leg.',
+        ),
+      ),
+      (
+        id: 'interactive_loop',
+        category: 'logic',
+        tag: text('循环+按键', 'Loop + Key'),
+        icon: Icons.repeat_on_rounded,
+        accent: const Color(0xFF7C3AED),
+        title: text('互动步进巡航（循环 + 过程事件）', 'Interactive Loop Patrol'),
+        desc: text(
+          '循环中每次按空格执行一条边并右转 90°，结合「按键被按下 C」切灯光，展示交互逻辑。',
+          'Press Space per leg in a 4x loop with a live C-key condition check.',
         ),
       ),
       (

@@ -191,8 +191,8 @@ export const TEMPLATE_WORKSPACES = {
   },
 
   zigzag: {
-    zh: 'S 形蛇形绕障',
-    en: 'Zigzag Slalom Course',
+    zh: 'S 形绕桩航线',
+    en: 'S-Curve Slalom Path',
     state: workspaceState([
       stack(
         60,
@@ -271,8 +271,8 @@ export const TEMPLATE_WORKSPACES = {
   },
 
   keyboard: {
-    zh: '键盘遥控飞行（多事件控制）',
-    en: 'Keyboard Interactive Control',
+    zh: '键盘连续遥控（多事件入口）',
+    en: 'Continuous Keyboard Control',
     state: workspaceState([
       stack(
         40,
@@ -316,6 +316,61 @@ export const TEMPLATE_WORKSPACES = {
         435,
         blk('drone_when_key_pressed', { fields: { KEY: 'b' } }),
         blk('drone_emergency_stop'),
+      ),
+    ]),
+  },
+
+  step_key_mission: {
+    zh: '按键分段任务（过程中等待按键）',
+    en: 'Step-by-Step Key Mission',
+    state: workspaceState([
+      stack(
+        60,
+        40,
+        blk('drone_when_run_clicked'),
+        blk('drone_unlock_drone'),
+        rgb(14, 165, 233),
+        takeOff(100),
+        blk('drone_wait_until_key', { fields: { KEY: 'ArrowUp' } }),
+        fly('forward', 80),
+        blk('drone_wait_until_key', { fields: { KEY: 'ArrowRight' } }),
+        fly('right', 80),
+        rgb(16, 185, 129),
+        blk('drone_wait_until_key', { fields: { KEY: 'a' } }),
+        land(30),
+      ),
+    ]),
+  },
+
+  interactive_loop: {
+    zh: '互动步进巡航（循环 + 过程事件）',
+    en: 'Interactive Loop Patrol',
+    state: workspaceState([
+      stack(
+        60,
+        40,
+        blk('drone_when_run_clicked'),
+        blk('drone_unlock_drone'),
+        takeOff(100),
+        repeat(
+          4,
+          blk('drone_wait_until_key', { fields: { KEY: ' ' } }),
+          rgb(14, 165, 233),
+          fly('forward', 60),
+          rotate('clockwise', 90),
+          blk('controls_if', {
+            inputs: {
+              IF0: {
+                block: blk('drone_is_key_pressed', { fields: { KEY: 'c' } }),
+              },
+              DO0: {
+                block: rgb(168, 85, 247),
+              },
+            },
+          }),
+        ),
+        rgb(16, 185, 129),
+        land(30),
       ),
     ]),
   },
