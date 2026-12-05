@@ -1596,6 +1596,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           rollDeg: roll,
                           speedMs: speedMs,
                           connected: connected,
+                          armed: controller.armed,
                           executing: controller.executing,
                           simulating: controller.simulating,
                           ledColor: ledColor,
@@ -1610,6 +1611,12 @@ class _WorkspacePageState extends State<WorkspacePage> {
                               ? text('已暂停', 'Paused')
                               : controller.simulating
                               ? text('模拟中', 'Simulating')
+                              : (connected && alt > 0.05)
+                              ? text('飞行中', 'Flying')
+                              : (connected && controller.armed)
+                              ? text('已解锁', 'Armed')
+                              : controller.executing
+                              ? text('执行中', 'Running')
                               : connected
                               ? text('已连接', 'Connected')
                               : text('待机', 'Ready'),
@@ -2403,7 +2410,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
               valueListenable: controller.telemetryTick,
               builder: (context, _, _) {
                 final v = (controller.readings['voltage'] ?? 0).toDouble();
-                final lowV = connected && v > 0 && v < 3.55;
+                final lowV = connected && v > 0 && v < 3.60;
                 final pct = v > 0
                     ? (((v - 3.3) / (4.15 - 3.3)) * 100).clamp(0, 100).round()
                     : 0;
@@ -2496,6 +2503,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   );
                   return DroneTelemetryStage(
                     connected: connected,
+                    armed: controller.armed,
                     executing: controller.executing,
                     simulating: controller.simulating,
                     deviceName: controller.connected,

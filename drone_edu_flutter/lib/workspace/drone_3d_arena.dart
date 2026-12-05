@@ -72,6 +72,7 @@ class Drone3DArena extends StatefulWidget {
     required this.rollDeg,
     this.speedMs = 0,
     required this.connected,
+    this.armed = false,
     required this.executing,
     required this.simulating,
     required this.ledColor,
@@ -99,6 +100,7 @@ class Drone3DArena extends StatefulWidget {
   final double rollDeg;
   final double speedMs;
   final bool connected;
+  final bool armed;
   final bool executing;
   final bool simulating;
   final Color ledColor;
@@ -131,6 +133,7 @@ class _Drone3DArenaState extends State<Drone3DArena>
 
   bool get _shouldAnimate =>
       widget.altitude > 0.03 ||
+      widget.armed ||
       widget.executing ||
       widget.simulating ||
       widget.connected;
@@ -150,7 +153,7 @@ class _Drone3DArenaState extends State<Drone3DArena>
     _scene.pitchDeg = widget.pitchDeg;
     _scene.rollDeg = widget.rollDeg;
     _scene.airborne =
-        widget.altitude > 0.03 || widget.executing || widget.simulating;
+        widget.altitude > 0.03 || widget.armed || widget.simulating;
     _scene.activeLink = widget.connected || widget.simulating;
     _scene.ledColor = widget.ledColor;
     _scene.trail = widget.trail;

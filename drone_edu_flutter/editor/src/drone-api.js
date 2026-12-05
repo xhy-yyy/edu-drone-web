@@ -1,9 +1,11 @@
 // src/services/drone-api.js
 
 let writeCharacteristic = null;
+let writeQueue = Promise.resolve();
 
 export function setProtocolWriteCharacteristic(characteristic) {
   writeCharacteristic = characteristic;
+  writeQueue = Promise.resolve();
 }
 
 // 修复：校验码是字节2到字节14的和取低8位
@@ -15,31 +17,50 @@ function calculateChecksum(data) {
   return sum & 0xFF;
 }
 
+async function writeCharacteristicBytes(characteristic, data) {
+  const props = characteristic.properties;
+  if (props?.writeWithoutResponse && typeof characteristic.writeValueWithoutResponse === 'function') {
+    await characteristic.writeValueWithoutResponse(data);
+    return 'writeValueWithoutResponse';
+  }
+  if (props?.write && typeof characteristic.writeValueWithResponse === 'function') {
+    await characteristic.writeValueWithResponse(data);
+    return 'writeValueWithResponse';
+  }
+  await characteristic.writeValue(data);
+  return 'writeValue';
+}
+
 async function sendBluetoothData(data, description = '') {
   if (!writeCharacteristic) throw new Error('[API] 蓝牙写入特征未设置');
-  try {
-    const hexData = Array.from(data).map(b => '0x' + b.toString(16).padStart(2, '0')).join(' ');
-    const hexDataSpaced = Array.from(data).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+  const task = writeQueue.then(async () => {
+    const characteristic = writeCharacteristic;
+    if (!characteristic) throw new Error('[API] 蓝牙写入特征未设置');
+    try {
+      const hexData = Array.from(data).map(b => '0x' + b.toString(16).padStart(2, '0')).join(' ');
+      const hexDataSpaced = Array.from(data).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
 
-    // [新增] 详细的发送日志
-    console.log(`%c[蓝牙发送] 准备发送 ${data.length} 字节`, 'color: red; font-weight: bold;');
-    console.log(`%c[蓝牙发送] 描述: ${description}`, 'color: red;');
-    console.log(`%c[蓝牙发送] 数据: ${hexDataSpaced}`, 'color: red; font-weight: bold;');
-    console.log(`%c[蓝牙发送] 解析: [0]=${data[0].toString(16)} [1]=${data[1].toString(16)} [2]=${data[2].toString(16)} [3]=${data[3].toString(16)} ... [15]=${data[15].toString(16)}`, 'color: red;');
+      console.log(`%c[蓝牙发送] 准备发送 ${data.length} 字节`, 'color: red; font-weight: bold;');
+      console.log(`%c[蓝牙发送] 描述: ${description}`, 'color: red;');
+      console.log(`%c[蓝牙发送] 数据: ${hexDataSpaced}`, 'color: red; font-weight: bold;');
+      console.log(`%c[蓝牙发送] 解析: [0]=${data[0].toString(16)} [1]=${data[1].toString(16)} [2]=${data[2].toString(16)} [3]=${data[3].toString(16)} ... [15]=${data[15].toString(16)}`, 'color: red;');
 
-    console.log(`[API] 正在发送${description ? ' ' + description : ''}: ${hexData}`);
+      console.log(`[API] 正在发送${description ? ' ' + description : ''}: ${hexData}`);
 
-    const startTime = performance.now();
-    await writeCharacteristic.writeValue(data);
-    const endTime = performance.now();
+      const startTime = performance.now();
+      const mode = await writeCharacteristicBytes(characteristic, data);
+      const endTime = performance.now();
 
-    console.log(`%c[蓝牙发送] 发送完成，耗时: ${(endTime - startTime).toFixed(2)}ms`, 'color: red; font-weight: bold;');
-    return true;
-  } catch (error) {
-    console.error(`%c[蓝牙发送] 发送失败: ${error.message}`, 'color: red; background: yellow;');
-    console.error('[API] 发送数据失败:', error);
-    throw error;
-  }
+      console.log(`%c[蓝牙发送] 发送完成 (${mode})，耗时: ${(endTime - startTime).toFixed(2)}ms`, 'color: red; font-weight: bold;');
+      return true;
+    } catch (error) {
+      console.error(`%c[蓝牙发送] 发送失败: ${error.message}`, 'color: red; background: yellow;');
+      console.error('[API] 发送数据失败:', error);
+      throw error;
+    }
+  });
+  writeQueue = task.catch(() => {});
+  return task;
 }
 
 // 导出发送蓝牙数据函数，供图片确认使用

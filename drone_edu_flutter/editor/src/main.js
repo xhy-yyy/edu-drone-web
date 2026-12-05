@@ -52,6 +52,7 @@ function mount(container, onEvent, platform = {}) {
       ];
       emit('state', {
         connected: state.connectedDevice.value?.name ?? null,
+        armed: Boolean(state.flightStatus.isArmed),
         executing: state.isExecuting.value,
         simulating: simulator.isSimulating(),
         paused: simulator.isPaused() || execution.isPaused(),
@@ -83,7 +84,7 @@ function mount(container, onEvent, platform = {}) {
       simPitch: 0, simRoll: 0, simSpeed: 0, ledR: 14, ledG: 165, ledB: 233,
     },
     executionStatus: { currentCommand: '', progress: 0, isWaiting: false },
-    flightStatus: { isFlying: false, isLanding: false, lastVoltageCheck: 0, lowVoltageWarned: false },
+    flightStatus: { isArmed: false, isFlying: false, isLanding: false, lastVoltageCheck: 0, lowVoltageWarned: false },
     sensorPromiseResolver: { value: null },
     variables: [],
     setIsExecuting(value) {
@@ -150,12 +151,12 @@ function mount(container, onEvent, platform = {}) {
     const isZh = locale.value === 'zh-CN';
     const issues = [];
     const voltage = Number(state.sensorData.voltage || 0);
-    if (voltage > 0 && voltage < 3.55) {
+    if (voltage > 0 && voltage < 3.60) {
       issues.push({
         severity: 'error',
         message: isZh
-          ? `当前电池电压偏低（${voltage.toFixed(2)}V < 3.55V），请先充电再起飞`
-          : `Battery voltage is low (${voltage.toFixed(2)}V < 3.55V). Charge before takeoff.`,
+          ? `当前电池电压偏低（${voltage.toFixed(2)}V < 3.60V），飞控将拒绝解锁，请先充电`
+          : `Battery voltage is low (${voltage.toFixed(2)}V < 3.60V). Firmware will refuse to arm.`,
       });
     }
     const runStack = ws?.getTopBlocks?.(true)?.find(b => b.type === 'drone_when_run_clicked');

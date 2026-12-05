@@ -41,9 +41,11 @@ function canInterruptCommand(newPriority, currentPriority) {
   return newPriority === COMMAND_PRIORITY.EMERGENCY_LAND && currentPriority !== COMMAND_PRIORITY.EMERGENCY_LAND;
 }
 
-const MIN_VOLTAGE_TAKEOFF = 3.55;
-const MIN_VOLTAGE_FLIGHT = 3.55;
+const MIN_VOLTAGE_TAKEOFF = 3.60;
+const MIN_VOLTAGE_FLIGHT = 3.60;
 let autoLandTimer = null;
+let telemetryPollTimer = null;
+let telemetryInitialTimer = null;
 let receiveBuffer = new Uint8Array(0);
 let legacySensorTimer;
 const legacySensorLength = 60;
@@ -218,10 +220,11 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   }
 
   function needsTwoStageResponse(blockId) {
-    // 适配固件 acfly-edu(slow)_20250606_test：拍照/解锁/降落/急停仅回第一阶段 ACK(0x00)
+    // 适配固件 acfly-edu(slow)_20250606_test：
+    // - unlock_drone 在 pzstudio_unpack.cpp:206 回 0x00（收到），在 Modes.cpp:865 通过 runPreflightCheck 后才回 0x01（真正解锁进入 Mode 35）
+    // - 拍照/降落/急停按单阶段处理（急停在未解锁时不会触发 Modes.cpp:871 的 0x01）
     const excludedCommands = [
       'take_photo_save_c_drive',
-      'unlock_drone',
       'land_drone',
       'emergency_stop',
     ];
@@ -230,7 +233,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     }
 
     const twoStageCommands = [
-      'take_off', 'fly_direction', 'rotate_drone',
+      'unlock_drone', 'take_off', 'fly_direction', 'rotate_drone',
       'set_flight_speed', 'switch_open_mv_mode',
       'switch_prev_open_mv_mode', 'set_aircraft_light_rgb', 'set_programming_station_tag',
       'set_line_following_lab_threshold', 'fixed_point_current_tag_height',
@@ -288,8 +291,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       logCommunication('SENT', null, `Emergency Landing Command. Reason: ${reason}`);
       await DroneProtocol.emergencyStop();
       setTimeout(() => {
-        updateFlightStatus({ isFlying: false, isLanding: false, lowVoltageWarned: false });
+        updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
         currentCommandPriority = COMMAND_PRIORITY.NORMAL;
+        onDebugStateChanged?.();
         showStatus(`✅ 紧急降落完成: ${reason}`, 'info');
       }, 3000);
     } catch (error) {
@@ -325,8 +329,14 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       let stage1Completed = false;
       let retryCount = 0;
       const maxRetries = 10;
+      let stage1Timer = null;
+      let stage2Timer = null;
 
       const cleanup = () => {
+        clearTimeout(stage1Timer);
+        clearTimeout(stage2Timer);
+        stage1Timer = null;
+        stage2Timer = null;
         if (currentExecutionAborter.value === reject) currentExecutionAborter.value = null;
         responseWaitQueue.delete(currentId);
         resetAutoLandTimer();
@@ -366,10 +376,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
           if (retryCount <= maxRetries) {
             console.log(`[两阶段响应] ${blockId} 第一阶段超时，重发指令 (第${retryCount}次)`);
             await sendCommand();
-            setTimeout(stage1TimeoutHandler, 500);
+            stage1Timer = setTimeout(stage1TimeoutHandler, 500);
           } else {
             const waiter = responseWaitQueue.get(currentId);
-            waiter.reject(new Error(`${blockId} 指令重试${maxRetries}次后仍无响应`));
+            waiter.reject(new Error(`${blockId} 指令重试${maxRetries}次后仍无响应（飞控未返回 0x00 接收确认，请检查蓝牙串口通信）`));
           }
         }
       };
@@ -383,12 +393,28 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         isStage1Done: () => stage1Completed,
         stage1Completed: () => {
           stage1Completed = true;
-          console.log(`[两阶段响应] ${blockId} 第一阶段完成，指令已发送，等待第二阶段（无超时）...`);
+          clearTimeout(stage1Timer);
+          stage1Timer = null;
+          console.log(`[两阶段响应] ${blockId} 第一阶段完成，指令已发送，等待第二阶段...`);
+          if (blockId === 'unlock_drone') {
+            showStatus('飞控已收到解锁指令(0x00)，等待飞控自检通过并启动电机(0x01)...', 'info');
+            stage2Timer = setTimeout(() => {
+              if (!responseWaitQueue.has(currentId)) return;
+              const v = Number(sensorData.voltage || 0);
+              const vHint = v > 0 ? `当前电压 ${v.toFixed(2)}V` : '暂未读到电压';
+              const waiter = responseWaitQueue.get(currentId);
+              waiter.reject(
+                new Error(
+                  `飞控已收到解锁指令但拒绝解锁（未返回 0x01）：${vHint}，请确认电池电压≥3.60V、上电静止校准完成且光流/定位正常（机身非红灯报警）`,
+                ),
+              );
+            }, 5000);
+          }
         },
         isTwoStage: true
       });
 
-      setTimeout(stage1TimeoutHandler, 500);
+      stage1Timer = setTimeout(stage1TimeoutHandler, 500);
 
       if (flightStatus.isFlying) {
         startAutoLandTimer();
@@ -685,9 +711,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         console.log(`⚠️ 收到无人机自主执行的指令完成信号: ${commandName} (0x${responseCommandCode.toString(16).toUpperCase()})`);
         if (responseCommandCode === 0xF4 || responseCommandCode === 0x2F || responseCommandCode === 0x2E) {
           console.log('[自主指令] 无人机执行了急停/降落，更新飞行状态');
-          updateFlightStatus({ isFlying: false, isLanding: false, lowVoltageWarned: false });
+          updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
           resetAutoLandTimer();
           currentCommandPriority = COMMAND_PRIORITY.NORMAL;
+          onDebugStateChanged?.();
         }
       } else {
         console.log(`⚠️ 在等待队列中未找到匹配指令 0x${responseCommandCode.toString(16).toUpperCase()} 的等待者。`);
@@ -910,10 +937,17 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       await waitPromise;
       updateExecutionStatus({ isWaiting: false });
 
-      if (blockId === 'land_drone' || blockId === 'emergency_stop') {
-        updateFlightStatus({ isFlying: false, isLanding: false, lowVoltageWarned: false });
+      if (blockId === 'unlock_drone') {
+        updateFlightStatus({ isArmed: true });
+        onDebugStateChanged?.();
+      } else if (blockId === 'take_off') {
+        updateFlightStatus({ isArmed: true, isFlying: true });
+        onDebugStateChanged?.();
+      } else if (blockId === 'land_drone' || blockId === 'emergency_stop') {
+        updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
         resetAutoLandTimer();
         currentCommandPriority = COMMAND_PRIORITY.NORMAL;
+        onDebugStateChanged?.();
       }
       showStatus(`✅ ${t(blockDef.nameKey)} 完成`, 'success');
 
@@ -1287,8 +1321,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       logCommunication('SENT', null, `Emergency Stop Command (from stopMotors button)`);
       await DroneProtocol.emergencyStop();
       setTimeout(() => {
-        updateFlightStatus({ isFlying: false, isLanding: false, lowVoltageWarned: false });
+        updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
         currentCommandPriority = COMMAND_PRIORITY.NORMAL;
+        onDebugStateChanged?.();
         showStatus(`✅ ${t('status.emergencyStopComplete')}`, 'info');
       }, 3000);
     } catch (error) {
@@ -1296,22 +1331,51 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     }
   }
 
-  const connectDevice = (deviceId) => {
+  const stopTelemetryPolling = () => {
+    clearTimeout(telemetryInitialTimer);
+    clearInterval(telemetryPollTimer);
+    telemetryInitialTimer = null;
+    telemetryPollTimer = null;
+  };
+
+  const pollTelemetryOnce = () => {
+    if (!connectedDevice.value || isExecuting.value || imageTransferState.isReceiving || responseWaitQueue.size > 0) {
+      return;
+    }
+    void DroneProtocol.requestSensorData().catch(() => {});
+  };
+
+  const startTelemetryPolling = () => {
+    stopTelemetryPolling();
+    if (!connectedDevice.value) return;
+    telemetryInitialTimer = setTimeout(pollTelemetryOnce, 300);
+    telemetryPollTimer = setInterval(pollTelemetryOnce, 2000);
+  };
+
+  const connectDevice = async (deviceId) => {
     clearTimeout(legacySensorTimer);
+    stopTelemetryPolling();
     receiveBuffer = new Uint8Array(0);
     communicationLog.length = 0;
     console.log(`%c[连接设备] ${t('logs.connectingDevice')} ${deviceId}，${t('logs.bufferMonitoring')}`, 'color: blue; font-weight: bold;');
     logCommunication('SYSTEM', null, `Connecting to device ${deviceId}...`);
     startBufferMonitoring();
-    return originalConnectDevice(deviceId, handleBluetoothResponse);
+    await originalConnectDevice(deviceId, handleBluetoothResponse);
+    if (connectedDevice.value) {
+      startTelemetryPolling();
+    }
   };
 
-  const reconnectLast = () => {
+  const reconnectLast = async () => {
     clearTimeout(legacySensorTimer);
+    stopTelemetryPolling();
     receiveBuffer = new Uint8Array(0);
     communicationLog.length = 0;
     startBufferMonitoring();
-    return originalReconnectLast?.(handleBluetoothResponse);
+    await originalReconnectLast?.(handleBluetoothResponse);
+    if (connectedDevice.value) {
+      startTelemetryPolling();
+    }
   };
 
   return {
@@ -1333,7 +1397,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       runningCode?.abort();
       resetAutoLandTimer();
       stopBufferMonitoring();
+      stopTelemetryPolling();
       clearTimeout(legacySensorTimer);
+      updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
       currentExecutionAborter.value?.(new Error('Execution was stopped'));
       currentExecutionAborter.value = null;
       responseWaitQueue.clear();

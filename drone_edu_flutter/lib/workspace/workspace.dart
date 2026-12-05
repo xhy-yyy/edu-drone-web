@@ -16,6 +16,7 @@ class WorkspaceController extends ChangeNotifier {
   bool ready = false;
   bool compatible = false;
   bool busy = false;
+  bool armed = false;
   bool executing = false;
   bool simulating = false;
   bool paused = false;
@@ -347,6 +348,8 @@ class WorkspaceController extends ChangeNotifier {
         ready = true;
         compatible = event['compatible'] == true;
         busy = event['busy'] == true;
+        connected = event['connected'] as String?;
+        armed = connected != null && event['armed'] == true;
         executing = event['executing'] == true;
         simulating = event['simulating'] == true;
         paused = event['paused'] == true;
@@ -356,7 +359,6 @@ class WorkspaceController extends ChangeNotifier {
         canUndo = event['canUndo'] == true;
         canRedo = event['canRedo'] == true;
         blockCount = (event['blockCount'] as num?)?.toInt() ?? 0;
-        connected = event['connected'] as String?;
         lastDeviceName = event['lastDeviceName'] as String? ?? lastDeviceName;
         if (event.containsKey('lastDeviceName')) {
           lastDeviceName = event['lastDeviceName'] as String?;

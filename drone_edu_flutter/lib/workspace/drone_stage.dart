@@ -61,6 +61,7 @@ class DroneTelemetryStage extends StatelessWidget {
   const DroneTelemetryStage({
     super.key,
     required this.connected,
+    this.armed = false,
     required this.executing,
     this.simulating = false,
     required this.deviceName,
@@ -90,6 +91,7 @@ class DroneTelemetryStage extends StatelessWidget {
   });
 
   final bool connected;
+  final bool armed;
   final bool executing;
   final bool simulating;
   final String? deviceName;
@@ -119,10 +121,14 @@ class DroneTelemetryStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final statusLabel = executing
-        ? (zh ? '飞行中' : 'Flying')
-        : simulating
+    final statusLabel = simulating
         ? (zh ? '模拟中' : 'Simulating')
+        : (connected && altitude > 0.05)
+        ? (zh ? '飞行中' : 'Flying')
+        : (connected && armed)
+        ? (zh ? '已解锁' : 'Armed')
+        : executing
+        ? (zh ? '执行中' : 'Running')
         : connected
         ? (zh ? '已连接' : 'Connected')
         : (zh ? '待机' : 'Standby');
@@ -165,6 +171,7 @@ class DroneTelemetryStage extends StatelessWidget {
                 rollDeg: rollDeg,
                 speedMs: speedMs,
                 connected: connected,
+                armed: armed,
                 executing: executing,
                 simulating: simulating,
                 ledColor: ledColor,
