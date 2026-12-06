@@ -215,6 +215,58 @@ export const TEMPLATE_WORKSPACES = {
     ]),
   },
 
+  stunt_circle_demo: {
+    zh: '绕圆与空中菱形（平面特技）',
+    en: 'Circle & Diamond (2D Stunts)',
+    state: workspaceState([
+      stack(
+        60,
+        40,
+        blk('drone_when_run_clicked'),
+        blk('drone_unlock_drone'),
+        speed(60),
+        rgb(14, 165, 233),
+        takeOff(100),
+        blk('drone_stunt_circle', {
+          fields: { DIRECTION: 'clockwise' },
+          inputs: { RADIUS: num(60) },
+        }),
+        rgb(168, 85, 247),
+        blk('drone_stunt_diamond', {
+          inputs: { SIZE: num(60) },
+        }),
+        rgb(16, 185, 129),
+        land(30),
+      ),
+    ]),
+  },
+
+  stunt_wave_helix: {
+    zh: '波浪起伏与螺旋爬升（3D 特技）',
+    en: 'Wave & 3D Helix Climb',
+    state: workspaceState([
+      stack(
+        60,
+        40,
+        blk('drone_when_run_clicked'),
+        blk('drone_unlock_drone'),
+        speed(55),
+        rgb(6, 182, 212),
+        takeOff(90),
+        blk('drone_stunt_wave', {
+          inputs: { DISTANCE: num(120), HEIGHT: num(30) },
+        }),
+        rgb(245, 158, 11),
+        blk('drone_stunt_helix', {
+          fields: { DIRECTION: 'up' },
+          inputs: { RADIUS: num(50), HEIGHT: num(60) },
+        }),
+        rgb(16, 185, 129),
+        land(30),
+      ),
+    ]),
+  },
+
   stunt_show: {
     zh: '特技飞行秀（画圆 + 8字 + 炫彩陀螺）',
     en: 'Stunt Flight Show (Circle + Fig-8 + Spin)',
@@ -239,6 +291,68 @@ export const TEMPLATE_WORKSPACES = {
           inputs: { TURNS: num(2) },
         }),
         rgb(16, 185, 129),
+        land(30),
+      ),
+    ]),
+  },
+
+  stunt_key_stage: {
+    zh: '键盘一键特技秀（1–5 键触发）',
+    en: 'Keyboard Stunt Stage (Keys 1–5)',
+    state: workspaceState([
+      stack(
+        40,
+        30,
+        blk('drone_when_key_pressed', { fields: { KEY: ' ' } }),
+        blk('drone_unlock_drone'),
+        speed(60),
+        takeOff(100),
+      ),
+      stack(
+        40,
+        220,
+        blk('drone_when_key_pressed', { fields: { KEY: '1' } }),
+        blk('drone_stunt_circle', {
+          fields: { DIRECTION: 'clockwise' },
+          inputs: { RADIUS: num(60) },
+        }),
+      ),
+      stack(
+        40,
+        355,
+        blk('drone_when_key_pressed', { fields: { KEY: '2' } }),
+        blk('drone_stunt_figure_eight', {
+          inputs: { RADIUS: num(50) },
+        }),
+      ),
+      stack(
+        390,
+        30,
+        blk('drone_when_key_pressed', { fields: { KEY: '3' } }),
+        blk('drone_stunt_wave', {
+          inputs: { DISTANCE: num(120), HEIGHT: num(30) },
+        }),
+      ),
+      stack(
+        390,
+        165,
+        blk('drone_when_key_pressed', { fields: { KEY: '4' } }),
+        blk('drone_stunt_diamond', {
+          inputs: { SIZE: num(60) },
+        }),
+      ),
+      stack(
+        390,
+        300,
+        blk('drone_when_key_pressed', { fields: { KEY: '5' } }),
+        blk('drone_stunt_spin_show', {
+          inputs: { TURNS: num(2) },
+        }),
+      ),
+      stack(
+        390,
+        435,
+        blk('drone_when_key_pressed', { fields: { KEY: 'a' } }),
         land(30),
       ),
     ]),
