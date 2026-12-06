@@ -1580,26 +1580,160 @@ class _WorkspacePageState extends State<WorkspacePage> {
     );
   }
 
+  static final Map<LogicalKeyboardKey, String> _logicalKeyMap = {
+    LogicalKeyboardKey.space: ' ',
+    LogicalKeyboardKey.arrowUp: 'ArrowUp',
+    LogicalKeyboardKey.arrowDown: 'ArrowDown',
+    LogicalKeyboardKey.arrowLeft: 'ArrowLeft',
+    LogicalKeyboardKey.arrowRight: 'ArrowRight',
+    LogicalKeyboardKey.enter: 'Enter',
+    LogicalKeyboardKey.numpadEnter: 'Enter',
+    LogicalKeyboardKey.escape: 'Escape',
+    LogicalKeyboardKey.tab: 'Tab',
+    LogicalKeyboardKey.backspace: 'Backspace',
+    LogicalKeyboardKey.shiftLeft: 'Shift',
+    LogicalKeyboardKey.shiftRight: 'Shift',
+    LogicalKeyboardKey.f1: 'F1',
+    LogicalKeyboardKey.f2: 'F2',
+    LogicalKeyboardKey.f3: 'F3',
+    LogicalKeyboardKey.f4: 'F4',
+    LogicalKeyboardKey.f5: 'F5',
+    LogicalKeyboardKey.f6: 'F6',
+    LogicalKeyboardKey.f7: 'F7',
+    LogicalKeyboardKey.f8: 'F8',
+    LogicalKeyboardKey.f9: 'F9',
+    LogicalKeyboardKey.f10: 'F10',
+    LogicalKeyboardKey.f11: 'F11',
+    LogicalKeyboardKey.f12: 'F12',
+    LogicalKeyboardKey.digit0: '0',
+    LogicalKeyboardKey.digit1: '1',
+    LogicalKeyboardKey.digit2: '2',
+    LogicalKeyboardKey.digit3: '3',
+    LogicalKeyboardKey.digit4: '4',
+    LogicalKeyboardKey.digit5: '5',
+    LogicalKeyboardKey.digit6: '6',
+    LogicalKeyboardKey.digit7: '7',
+    LogicalKeyboardKey.digit8: '8',
+    LogicalKeyboardKey.digit9: '9',
+    LogicalKeyboardKey.numpad0: '0',
+    LogicalKeyboardKey.numpad1: '1',
+    LogicalKeyboardKey.numpad2: '2',
+    LogicalKeyboardKey.numpad3: '3',
+    LogicalKeyboardKey.numpad4: '4',
+    LogicalKeyboardKey.numpad5: '5',
+    LogicalKeyboardKey.numpad6: '6',
+    LogicalKeyboardKey.numpad7: '7',
+    LogicalKeyboardKey.numpad8: '8',
+    LogicalKeyboardKey.numpad9: '9',
+    LogicalKeyboardKey.keyA: 'a',
+    LogicalKeyboardKey.keyB: 'b',
+    LogicalKeyboardKey.keyC: 'c',
+    LogicalKeyboardKey.keyD: 'd',
+    LogicalKeyboardKey.keyE: 'e',
+    LogicalKeyboardKey.keyF: 'f',
+    LogicalKeyboardKey.keyG: 'g',
+    LogicalKeyboardKey.keyH: 'h',
+    LogicalKeyboardKey.keyI: 'i',
+    LogicalKeyboardKey.keyJ: 'j',
+    LogicalKeyboardKey.keyK: 'k',
+    LogicalKeyboardKey.keyL: 'l',
+    LogicalKeyboardKey.keyM: 'm',
+    LogicalKeyboardKey.keyN: 'n',
+    LogicalKeyboardKey.keyO: 'o',
+    LogicalKeyboardKey.keyP: 'p',
+    LogicalKeyboardKey.keyQ: 'q',
+    LogicalKeyboardKey.keyR: 'r',
+    LogicalKeyboardKey.keyS: 's',
+    LogicalKeyboardKey.keyT: 't',
+    LogicalKeyboardKey.keyU: 'u',
+    LogicalKeyboardKey.keyV: 'v',
+    LogicalKeyboardKey.keyW: 'w',
+    LogicalKeyboardKey.keyX: 'x',
+    LogicalKeyboardKey.keyY: 'y',
+    LogicalKeyboardKey.keyZ: 'z',
+  };
+
+  static final Map<PhysicalKeyboardKey, String> _physicalKeyMap = {
+    PhysicalKeyboardKey.space: ' ',
+    PhysicalKeyboardKey.arrowUp: 'ArrowUp',
+    PhysicalKeyboardKey.arrowDown: 'ArrowDown',
+    PhysicalKeyboardKey.arrowLeft: 'ArrowLeft',
+    PhysicalKeyboardKey.arrowRight: 'ArrowRight',
+    PhysicalKeyboardKey.enter: 'Enter',
+    PhysicalKeyboardKey.numpadEnter: 'Enter',
+    PhysicalKeyboardKey.escape: 'Escape',
+    PhysicalKeyboardKey.tab: 'Tab',
+    PhysicalKeyboardKey.backspace: 'Backspace',
+    PhysicalKeyboardKey.shiftLeft: 'Shift',
+    PhysicalKeyboardKey.shiftRight: 'Shift',
+    PhysicalKeyboardKey.f1: 'F1',
+    PhysicalKeyboardKey.f2: 'F2',
+    PhysicalKeyboardKey.f3: 'F3',
+    PhysicalKeyboardKey.f4: 'F4',
+    PhysicalKeyboardKey.f5: 'F5',
+    PhysicalKeyboardKey.f6: 'F6',
+    PhysicalKeyboardKey.f7: 'F7',
+    PhysicalKeyboardKey.f8: 'F8',
+    PhysicalKeyboardKey.f9: 'F9',
+    PhysicalKeyboardKey.f10: 'F10',
+    PhysicalKeyboardKey.f11: 'F11',
+    PhysicalKeyboardKey.f12: 'F12',
+    PhysicalKeyboardKey.digit0: '0',
+    PhysicalKeyboardKey.digit1: '1',
+    PhysicalKeyboardKey.digit2: '2',
+    PhysicalKeyboardKey.digit3: '3',
+    PhysicalKeyboardKey.digit4: '4',
+    PhysicalKeyboardKey.digit5: '5',
+    PhysicalKeyboardKey.digit6: '6',
+    PhysicalKeyboardKey.digit7: '7',
+    PhysicalKeyboardKey.digit8: '8',
+    PhysicalKeyboardKey.digit9: '9',
+    PhysicalKeyboardKey.numpad0: '0',
+    PhysicalKeyboardKey.numpad1: '1',
+    PhysicalKeyboardKey.numpad2: '2',
+    PhysicalKeyboardKey.numpad3: '3',
+    PhysicalKeyboardKey.numpad4: '4',
+    PhysicalKeyboardKey.numpad5: '5',
+    PhysicalKeyboardKey.numpad6: '6',
+    PhysicalKeyboardKey.numpad7: '7',
+    PhysicalKeyboardKey.numpad8: '8',
+    PhysicalKeyboardKey.numpad9: '9',
+    PhysicalKeyboardKey.keyA: 'a',
+    PhysicalKeyboardKey.keyB: 'b',
+    PhysicalKeyboardKey.keyC: 'c',
+    PhysicalKeyboardKey.keyD: 'd',
+    PhysicalKeyboardKey.keyE: 'e',
+    PhysicalKeyboardKey.keyF: 'f',
+    PhysicalKeyboardKey.keyG: 'g',
+    PhysicalKeyboardKey.keyH: 'h',
+    PhysicalKeyboardKey.keyI: 'i',
+    PhysicalKeyboardKey.keyJ: 'j',
+    PhysicalKeyboardKey.keyK: 'k',
+    PhysicalKeyboardKey.keyL: 'l',
+    PhysicalKeyboardKey.keyM: 'm',
+    PhysicalKeyboardKey.keyN: 'n',
+    PhysicalKeyboardKey.keyO: 'o',
+    PhysicalKeyboardKey.keyP: 'p',
+    PhysicalKeyboardKey.keyQ: 'q',
+    PhysicalKeyboardKey.keyR: 'r',
+    PhysicalKeyboardKey.keyS: 's',
+    PhysicalKeyboardKey.keyT: 't',
+    PhysicalKeyboardKey.keyU: 'u',
+    PhysicalKeyboardKey.keyV: 'v',
+    PhysicalKeyboardKey.keyW: 'w',
+    PhysicalKeyboardKey.keyX: 'x',
+    PhysicalKeyboardKey.keyY: 'y',
+    PhysicalKeyboardKey.keyZ: 'z',
+  };
+
   String? _mapBlocklyKey(KeyEvent event) {
-    final logical = event.logicalKey;
-    if (logical == LogicalKeyboardKey.space) return ' ';
-    if (logical == LogicalKeyboardKey.arrowUp) return 'ArrowUp';
-    if (logical == LogicalKeyboardKey.arrowDown) return 'ArrowDown';
-    if (logical == LogicalKeyboardKey.arrowLeft) return 'ArrowLeft';
-    if (logical == LogicalKeyboardKey.arrowRight) return 'ArrowRight';
-    if (logical == LogicalKeyboardKey.keyA) return 'a';
-    if (logical == LogicalKeyboardKey.keyB) return 'b';
-    if (logical == LogicalKeyboardKey.keyC) return 'c';
+    final fromLogical = _logicalKeyMap[event.logicalKey];
+    if (fromLogical != null) return fromLogical;
     // 中文输入法激活时 logicalKey 可能变化，回退到物理键位
-    final physical = event.physicalKey;
-    if (physical == PhysicalKeyboardKey.space) return ' ';
-    if (physical == PhysicalKeyboardKey.arrowUp) return 'ArrowUp';
-    if (physical == PhysicalKeyboardKey.arrowDown) return 'ArrowDown';
-    if (physical == PhysicalKeyboardKey.arrowLeft) return 'ArrowLeft';
-    if (physical == PhysicalKeyboardKey.arrowRight) return 'ArrowRight';
-    if (physical == PhysicalKeyboardKey.keyA) return 'a';
-    if (physical == PhysicalKeyboardKey.keyB) return 'b';
-    if (physical == PhysicalKeyboardKey.keyC) return 'c';
+    final fromPhysical = _physicalKeyMap[event.physicalKey];
+    if (fromPhysical != null) return fromPhysical;
+    final label = event.logicalKey.keyLabel;
+    if (label.length == 1) return label.toLowerCase();
     return null;
   }
 
@@ -4164,12 +4298,15 @@ class _VirtualKeyBar extends StatelessWidget {
     'ArrowDown' => zh ? '↓下箭头' : '↓',
     'ArrowLeft' => zh ? '←左箭头' : '←',
     'ArrowRight' => zh ? '→右箭头' : '→',
-    _ => code.toUpperCase(),
+    'Enter' => 'Enter',
+    'Escape' => 'Esc',
+    'Backspace' => '⌫',
+    _ => code.length == 1 ? code.toUpperCase() : code,
   };
 
   @override
   Widget build(BuildContext context) {
-    final keys = [
+    final keys = <(String, String)>[
       (' ', zh ? '空格' : 'Space'),
       ('ArrowUp', '↑'),
       ('ArrowDown', '↓'),
@@ -4179,6 +4316,13 @@ class _VirtualKeyBar extends StatelessWidget {
       ('b', 'B'),
       ('c', 'C'),
     ];
+    final knownCodes = keys.map((e) => e.$1).toSet();
+    // 动态追加用户在积木中自定义的任意按键（如 W/S/D/Q/E/1/Enter 等），手机与电脑均可一键点触
+    for (final extra in [...highlightedKeys, ?waitingKey]) {
+      if (extra.isEmpty || knownCodes.contains(extra)) continue;
+      knownCodes.add(extra);
+      keys.add((extra, _labelForKey(extra)));
+    }
     final activeSet = highlightedKeys.toSet();
     final awaiting = waitingKey;
     return Container(

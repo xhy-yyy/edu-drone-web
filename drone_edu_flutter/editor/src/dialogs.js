@@ -1,5 +1,10 @@
 import * as Blockly from 'blockly/core';
 import { locale } from './locale.js';
+import {
+  formatKeyDisplayLabel,
+  normalizeKeyValue,
+  resolveKeyboardEventKey,
+} from './keys.js';
 
 const STYLE_ID = 'edu-blockly-dialog-style';
 let activeOverlay = null;
@@ -262,6 +267,94 @@ function ensureStyles() {
     }
     .edu-dlg-btn.is-primary:active {
       filter: brightness(0.95);
+    }
+
+    /* Custom key picker modal */
+    .edu-dlg-card.edu-dlg-key {
+      width: 344px;
+      max-height: calc(100vh - 20px);
+      overflow-y: auto;
+    }
+    .edu-key-capture {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      margin-bottom: 8px;
+      border-radius: 11px;
+      background: #F0F9FF;
+      border: 1.5px dashed #38BDF8;
+    }
+    .edu-key-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 58px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.25);
+      flex-shrink: 0;
+    }
+    .edu-key-tip {
+      font-size: 11.5px;
+      line-height: 1.35;
+      color: #334155;
+      font-weight: 600;
+    }
+    .edu-key-input-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .edu-key-input {
+      flex: 1;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1.5px solid #BAE6FD;
+      background: #FFFFFF;
+      color: #0F2942;
+      font-size: 13px;
+      font-weight: 700;
+      outline: none;
+      box-sizing: border-box;
+    }
+    .edu-key-input:focus {
+      border-color: #0EA5E9;
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.16);
+    }
+    .edu-key-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-bottom: 9px;
+    }
+    .edu-key-chip {
+      min-width: 28px;
+      height: 27px;
+      padding: 0 7px;
+      border-radius: 7px;
+      border: 1px solid #CBE7F9;
+      background: #FFFFFF;
+      color: #0F2942;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .edu-key-chip.is-selected {
+      background: #0EA5E9;
+      border-color: #0284C7;
+      color: #FFFFFF;
+    }
+    .edu-key-chip:active {
+      transform: scale(0.95);
     }
 
     /* Ultra-compact landscape phones (height <= 390px) */
@@ -724,6 +817,169 @@ function openConfirmOrAlert({ message, isConfirm, onDone }) {
     cleanup: () => window.removeEventListener('keydown', onKeyDown, true),
   };
 
+  document.body.appendChild(backdrop);
+}
+
+/**
+ * 弹出自定义按键选择窗：支持物理键盘直接按任意键捕获（含中文输入法物理键码回退）、
+ * 文本框手动输入、以及触屏/鼠标快捷点选（A–Z、0–9、方向键、常用功能键）。
+ */
+export function openKeyPickerModal({ currentKey = ' ', onConfirm }) {
+  ensureStyles();
+  let selectedKey = normalizeKeyValue(currentKey) || ' ';
+  let settled = false;
+
+  const finish = (result) => {
+    if (settled) return;
+    settled = true;
+    closeActiveDialog();
+    onConfirm?.(result);
+  };
+
+  const backdrop = createBackdrop(() => finish(null));
+  const card = document.createElement('div');
+  card.className = 'edu-dlg-card edu-dlg-key';
+
+  const head = document.createElement('div');
+  head.className = 'edu-dlg-head';
+  const titleEl = document.createElement('div');
+  titleEl.className = 'edu-dlg-title';
+  titleEl.textContent = isZh() ? '⌨️ 自定义触发按键' : '⌨️ Custom Trigger Key';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'edu-dlg-close';
+  closeBtn.textContent = '×';
+  closeBtn.addEventListener('click', () => finish(null));
+  head.append(titleEl, closeBtn);
+
+  const captureBox = document.createElement('div');
+  captureBox.className = 'edu-key-capture';
+  const tipEl = document.createElement('div');
+  tipEl.className = 'edu-key-tip';
+  tipEl.textContent = isZh()
+    ? '直接按下键盘任意键即可录入，或在下方输入 / 点选'
+    : 'Press any key on your keyboard, or type / tap below';
+  const badgeEl = document.createElement('div');
+  badgeEl.className = 'edu-key-badge';
+  captureBox.append(tipEl, badgeEl);
+
+  const inputRow = document.createElement('div');
+  inputRow.className = 'edu-key-input-row';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'edu-key-input';
+  input.maxLength = 12;
+  input.placeholder = isZh()
+    ? '手动输入单个字母/数字或键名（如 w、1、Enter）'
+    : 'Type a letter/digit/key name (e.g. w, 1, Enter)';
+  inputRow.appendChild(input);
+
+  const quickKeys = [
+    ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'Enter', 'Escape', 'Tab', 'Shift', 'Backspace',
+    ...'0123456789'.split(''),
+    ...'abcdefghijklmnopqrstuvwxyz'.split(''),
+  ];
+  const grid = document.createElement('div');
+  grid.className = 'edu-key-grid';
+  const chipButtons = new Map();
+
+  const renderSelection = (syncInput = true) => {
+    badgeEl.textContent = formatKeyDisplayLabel(selectedKey);
+    if (syncInput) {
+      input.value = selectedKey === ' ' ? 'Space' : selectedKey;
+    }
+    for (const [k, btn] of chipButtons.entries()) {
+      btn.classList.toggle('is-selected', k === selectedKey);
+    }
+  };
+
+  for (const keyVal of quickKeys) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'edu-key-chip';
+    btn.textContent =
+      keyVal === ' '
+        ? (isZh() ? '空格' : 'Space')
+        : keyVal === 'ArrowUp'
+          ? '↑'
+          : keyVal === 'ArrowDown'
+            ? '↓'
+            : keyVal === 'ArrowLeft'
+              ? '←'
+              : keyVal === 'ArrowRight'
+                ? '→'
+                : keyVal === 'Backspace'
+                  ? '⌫'
+                  : keyVal === 'Escape'
+                    ? 'Esc'
+                    : keyVal.length === 1
+                      ? keyVal.toUpperCase()
+                      : keyVal;
+    btn.addEventListener('click', () => {
+      selectedKey = keyVal;
+      renderSelection(true);
+    });
+    chipButtons.set(keyVal, btn);
+    grid.appendChild(btn);
+  }
+
+  input.addEventListener('input', () => {
+    const raw = input.value;
+    const norm = normalizeKeyValue(raw) || (raw.length > 0 ? normalizeKeyValue(raw.slice(-1)) : '');
+    if (norm) {
+      selectedKey = norm;
+      renderSelection(false);
+    }
+  });
+
+  const actions = document.createElement('div');
+  actions.className = 'edu-dlg-actions';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'edu-dlg-btn';
+  cancelBtn.textContent = isZh() ? '取消' : 'Cancel';
+  cancelBtn.addEventListener('click', () => finish(null));
+
+  const okBtn = document.createElement('button');
+  okBtn.type = 'button';
+  okBtn.className = 'edu-dlg-btn is-primary';
+  okBtn.textContent = isZh() ? '确定使用' : 'Apply Key';
+  okBtn.addEventListener('click', () => finish(selectedKey));
+  actions.append(cancelBtn, okBtn);
+
+  card.append(head, captureBox, inputRow, grid, actions);
+  backdrop.appendChild(card);
+
+  const onCaptureKeyDown = (e) => {
+    // 文本框聚焦时让用户正常手动输入（Enter 确认，Esc 取消）
+    if (document.activeElement === input) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(selectedKey);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(null);
+      }
+      return;
+    }
+    const resolved = resolveKeyboardEventKey(e);
+    if (!resolved) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    selectedKey = resolved;
+    renderSelection(true);
+  };
+
+  window.addEventListener('keydown', onCaptureKeyDown, true);
+  activeOverlay = {
+    el: backdrop,
+    cleanup: () => window.removeEventListener('keydown', onCaptureKeyDown, true),
+  };
+
+  renderSelection(true);
   document.body.appendChild(backdrop);
 }
 

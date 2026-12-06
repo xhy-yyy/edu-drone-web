@@ -2,6 +2,7 @@ import * as Blockly from 'blockly/core';
 import { javascriptGenerator } from 'blockly/javascript';
 import { t } from './locale.js';
 import * as DroneProtocol from './drone-api.js';
+import { normalizeKeyValue } from './keys.js';
 
 javascriptGenerator.addReservedWords('highlightBlock,stepGate,__readVars,executeCommand,sensors,checkLoop,waitForKey,isKeyPressed');
 
@@ -1535,10 +1536,14 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
 
   async function handleKeyPress(event) {
     if (event.repeat || !connectedDevice.value || !blocklyWorkspace.value || event.target?.closest?.('input, textarea, [contenteditable=true]')) return;
+    const normalizedEventKey = normalizeKeyValue(event.key);
+    if (!normalizedEventKey) return;
     const now = Date.now();
-    if (now - (keyPressDebounce.get(event.key) || 0) < 100) return;
-    keyPressDebounce.set(event.key, now);
-    const keyPressStacks = blocklyWorkspace.value.getTopBlocks(true).filter(b => b.type === 'drone_when_key_pressed' && b.getFieldValue('KEY') === event.key);
+    if (now - (keyPressDebounce.get(normalizedEventKey) || 0) < 100) return;
+    keyPressDebounce.set(normalizedEventKey, now);
+    const keyPressStacks = blocklyWorkspace.value
+      .getTopBlocks(true)
+      .filter(b => b.type === 'drone_when_key_pressed' && normalizeKeyValue(b.getFieldValue('KEY')) === normalizedEventKey);
     
     if (keyPressStacks.length > 0) {
       const urgent = stackContainsUrgent(keyPressStacks);

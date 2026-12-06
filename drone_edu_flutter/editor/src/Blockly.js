@@ -2,7 +2,13 @@
 
 import { t, locale } from './locale.js';
 import { TEMPLATE_WORKSPACES } from './templates.js';
-import { installCustomDialogs, closeActiveDialog } from './dialogs.js';
+import { installCustomDialogs, closeActiveDialog, openKeyPickerModal } from './dialogs.js';
+import {
+  CUSTOM_KEY_SENTINEL,
+  formatKeyDisplayLabel,
+  getPresetKeyOptions,
+  normalizeKeyValue,
+} from './keys.js';
 import * as Blockly from 'blockly/core';
 import { javascriptGenerator, Order } from 'blockly/javascript';
 import 'blockly/blocks';
@@ -67,25 +73,61 @@ const droneBlockDefinitions = [
   { id: 'set_line_following_lab_threshold', nameKey: 'blockly.setLineFollowingLabThreshold', category: '设置', testing: true, testingNoteZh: '测试中：积木缺少 6 路 LAB 阈值参数，当前发送全 0 会清空阈值', testingNoteEn: 'Testing: missing 6 LAB threshold inputs (currently sends all zeros)', color: '#E91E63', inputs: [] }
 ];
 
-const keyInputOptions = [
-  { value: ' ', labelKey: 'blockly.space' },
-  { value: 'ArrowUp', labelKey: 'blockly.upArrow' },
-  { value: 'ArrowDown', labelKey: 'blockly.downArrow' },
-  { value: 'ArrowLeft', labelKey: 'blockly.leftArrow' },
-  { value: 'ArrowRight', labelKey: 'blockly.rightArrow' },
-  { value: 'a', label: 'a' },
-  { value: 'b', label: 'b' },
-  { value: 'c', label: 'c' },
-];
+class FieldKeyInput extends Blockly.FieldDropdown {
+  constructor() {
+    super(function () {
+      const options = getPresetKeyOptions();
+      const current = this.getValue?.();
+      if (current && current !== CUSTOM_KEY_SENTINEL && !options.some(([, v]) => v === current)) {
+        options.unshift([formatKeyDisplayLabel(current), current]);
+      }
+      options.push([
+        locale.value === 'zh-CN' ? '⌨️ 自定义按键…' : '⌨️ Custom key…',
+        CUSTOM_KEY_SENTINEL,
+      ]);
+      return options;
+    });
+  }
+
+  doClassValidation_(newValue) {
+    if (typeof newValue !== 'string' || !newValue) return null;
+    if (newValue === CUSTOM_KEY_SENTINEL) return newValue;
+    const normalized = normalizeKeyValue(newValue);
+    if (!normalized) return null;
+    this.getOptions(false);
+    if (!this.generatedOptions?.some(([, v]) => v === normalized)) {
+      this.generatedOptions = [
+        [formatKeyDisplayLabel(normalized), normalized],
+        ...(this.generatedOptions || []),
+      ];
+    }
+    return normalized;
+  }
+
+  onItemSelected_(menu, menuItem) {
+    const val = menuItem.getValue();
+    if (val === CUSTOM_KEY_SENTINEL) {
+      const prev = this.getValue() || ' ';
+      openKeyPickerModal({
+        currentKey: prev,
+        onConfirm: (picked) => {
+          if (picked) this.setValue(picked);
+        },
+      });
+      return;
+    }
+    this.setValue(val);
+  }
+}
 
 const eventBlockDefinitions = [
   { id: 'when_run_clicked', nameKey: 'blockly.whenRunClicked', category: '事件', color: '#FFBF00', hat: true },
   { id: 'when_key_pressed', nameKey: 'blockly.whenKeyPressed', category: '事件', color: '#FFBF00', hat: true, inputs: [
-      { key: 'KEY', type: 'select', value: ' ', options: keyInputOptions } ] },
+      { key: 'KEY', type: 'key', value: ' ' } ] },
   { id: 'wait_until_key', nameKey: 'blockly.waitUntilKey', category: '事件', color: '#F59E0B', inputs: [
-      { key: 'KEY', type: 'select', value: ' ', options: keyInputOptions } ] },
+      { key: 'KEY', type: 'key', value: ' ' } ] },
   { id: 'is_key_pressed', nameKey: 'blockly.isKeyPressed', category: '事件', color: '#F59E0B', output: 'Boolean', inputs: [
-      { key: 'KEY', type: 'select', value: ' ', options: keyInputOptions } ] },
+      { key: 'KEY', type: 'key', value: ' ' } ] },
   { id: 'when_clicked', nameKey: 'blockly.whenClicked', category: '事件', color: '#33B5E5', hat: true }
 ];
 
@@ -305,7 +347,9 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
             const mainInput = this.appendDummyInput().appendField(blockName);
             if (b.inputs) {
               b.inputs.forEach(input => {
-                if (input.type === 'select') {
+                if (input.type === 'key') {
+                  mainInput.appendField(new FieldKeyInput(), input.key);
+                } else if (input.type === 'select') {
                   const options = input.options.map(opt => [
                     opt.labelKey ? t(opt.labelKey) : opt.label,
                     opt.value
@@ -320,7 +364,9 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
             const mainInput = this.appendDummyInput().appendField(blockName);
             if (b.inputs) {
               b.inputs.forEach(input => {
-                if (input.type === 'select') {
+                if (input.type === 'key') {
+                  mainInput.appendField(new FieldKeyInput(), input.key);
+                } else if (input.type === 'select') {
                   const options = input.options.map(opt => [
                     opt.labelKey ? t(opt.labelKey) : opt.label,
                     opt.value
@@ -336,7 +382,9 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
             const mainInput = this.appendDummyInput().appendField(blockName);
             if (b.inputs) {
               b.inputs.forEach(input => {
-                if (input.type === 'select') {
+                if (input.type === 'key') {
+                  mainInput.appendField(new FieldKeyInput(), input.key);
+                } else if (input.type === 'select') {
                   const options = input.options.map(opt => [
                     opt.labelKey ? t(opt.labelKey) : opt.label,
                     opt.value

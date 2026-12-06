@@ -5,6 +5,11 @@ import { createSimulator } from './simulator.js';
 import { createProjectStore } from './projects.js';
 import { download as browserDownload, pickFile as browserPickFile } from './download.js';
 import { locale, t } from './locale.js';
+import {
+  formatKeyDisplayLabel,
+  normalizeKeyValue,
+  resolveKeyboardEventKey,
+} from './keys.js';
 
 const editorAsset = document.currentScript.src;
 
@@ -89,52 +94,9 @@ function mount(container, onEvent, platform = {}) {
   const virtualKeyTimers = new Map();
   let keyWaiters = [];
 
-  const normalizeKey = (raw) => {
-    if (typeof raw !== 'string') return '';
-    if (raw === ' ' || raw === 'Spacebar' || raw === 'Space') return ' ';
-    if (raw.length === 1) return raw.toLowerCase();
-    return raw;
-  };
-
-  const resolveEventKey = (event) => {
-    const fromKey = normalizeKey(event?.key);
-    if (
-      fromKey === ' ' ||
-      fromKey === 'ArrowUp' ||
-      fromKey === 'ArrowDown' ||
-      fromKey === 'ArrowLeft' ||
-      fromKey === 'ArrowRight' ||
-      fromKey === 'a' ||
-      fromKey === 'b' ||
-      fromKey === 'c'
-    ) {
-      return fromKey;
-    }
-    // 中文输入法激活时 event.key 常为 'Process'，回退到物理键码 event.code
-    switch (event?.code) {
-      case 'Space': return ' ';
-      case 'ArrowUp': return 'ArrowUp';
-      case 'ArrowDown': return 'ArrowDown';
-      case 'ArrowLeft': return 'ArrowLeft';
-      case 'ArrowRight': return 'ArrowRight';
-      case 'KeyA': return 'a';
-      case 'KeyB': return 'b';
-      case 'KeyC': return 'c';
-      default: return fromKey;
-    }
-  };
-
-  const formatKeyLabel = (key) => {
-    const isZh = locale.value === 'zh-CN';
-    switch (key) {
-      case ' ': return isZh ? '空格' : 'Space';
-      case 'ArrowUp': return isZh ? '↑上箭头' : 'Up';
-      case 'ArrowDown': return isZh ? '↓下箭头' : 'Down';
-      case 'ArrowLeft': return isZh ? '←左箭头' : 'Left';
-      case 'ArrowRight': return isZh ? '→右箭头' : 'Right';
-      default: return String(key || '').toUpperCase();
-    }
-  };
+  const normalizeKey = normalizeKeyValue;
+  const resolveEventKey = resolveKeyboardEventKey;
+  const formatKeyLabel = formatKeyDisplayLabel;
 
   const keyEvents = {
     formatKeyLabel,
@@ -444,7 +406,7 @@ function mount(container, onEvent, platform = {}) {
 
     const ws = editor.blocklyWorkspace.value;
     const keyStack = ws?.getTopBlocks?.(true)?.find(
-      b => b.type === 'drone_when_key_pressed' && b.getFieldValue('KEY') === key,
+      b => b.type === 'drone_when_key_pressed' && normalizeKey(b.getFieldValue('KEY')) === key,
     );
 
     // 2. 已连接真机且未处于模拟模式 -> 真机执行按键事件
