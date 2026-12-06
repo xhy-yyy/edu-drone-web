@@ -133,101 +133,101 @@ class DroneTelemetryStage extends StatelessWidget {
         ? (zh ? '已连接' : 'Connected')
         : (zh ? '待机' : 'Standby');
 
-    return Container(
-      padding: EdgeInsets.all(compact ? 7 : 9),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFEBF8FF), Color(0xFFF0FDFA)],
-        ),
-        border: Border.all(color: const Color(0xFFBAE6FD), width: 1.1),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0EA5E9).withValues(alpha: 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          // Live 60fps 3D Flight Arena viewport
-          SizedBox(
-            height: compact ? 150 : 196,
-            width: double.infinity,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFCFE8F8)),
-              ),
-              child: Drone3DArena(
-                x: x,
-                y: y,
-                altitude: altitude,
-                headingDeg: headingDeg,
-                pitchDeg: pitchDeg,
-                rollDeg: rollDeg,
-                speedMs: speedMs,
-                connected: connected,
-                armed: armed,
-                executing: executing,
-                simulating: simulating,
-                ledColor: ledColor,
-                trail: trail,
-                timeScale: timeScale,
-                onTimeScaleChanged: onTimeScaleChanged,
-                scenePreset: scenePreset,
-                onScenePresetChanged: onScenePresetChanged,
-                compact: compact,
-                zh: zh,
-                statusLabel: statusLabel,
-                activeCommand: activeCommand,
-                onExpand: onExpand3D,
-                onClearTrail: onClearTrail,
-                onResetSim: onResetSim,
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Live 60fps 3D Flight Studio Viewport (single clean hairline frame, zero nested gradient boxes)
+        SizedBox(
+          height: compact ? 162 : 216,
+          width: double.infinity,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFD8E0EA), width: 1.0),
+            ),
+            child: Drone3DArena(
+              x: x,
+              y: y,
+              altitude: altitude,
+              headingDeg: headingDeg,
+              pitchDeg: pitchDeg,
+              rollDeg: rollDeg,
+              speedMs: speedMs,
+              connected: connected,
+              armed: armed,
+              executing: executing,
+              simulating: simulating,
+              ledColor: ledColor,
+              trail: trail,
+              timeScale: timeScale,
+              onTimeScaleChanged: onTimeScaleChanged,
+              scenePreset: scenePreset,
+              onScenePresetChanged: onScenePresetChanged,
+              compact: compact,
+              zh: zh,
+              statusLabel: statusLabel,
+              activeCommand: activeCommand,
+              onExpand: onExpand3D,
+              onClearTrail: onClearTrail,
+              onResetSim: onResetSim,
             ),
           ),
-          SizedBox(height: compact ? 6 : 8),
-          // Bottom 3 Coordinate / Yaw Chips
-          Row(
-            children: [
-              Expanded(
-                child: _MetricPill(
-                  label: zh ? 'X 坐标' : 'X',
-                  value: '${x.toStringAsFixed(2)} m',
-                  compact: compact,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: _MetricPill(
-                  label: zh ? 'Y 坐标' : 'Y',
-                  value: '${y.toStringAsFixed(2)} m',
-                  compact: compact,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: _MetricPill(
-                  label: headingLabel,
-                  value:
-                      '${headingDeg >= 0 ? '+' : ''}${headingDeg.toStringAsFixed(0)}°',
-                  compact: compact,
-                ),
-              ),
-            ],
+        ),
+        SizedBox(height: compact ? 6 : 8),
+        // Unified Telemetry Instrument Strip (X / Y / Heading)
+        Container(
+          padding: EdgeInsets.symmetric(vertical: compact ? 5 : 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
           ),
-        ],
-      ),
+          child: IntrinsicHeight(
+            child: Row(
+              children: [
+                Expanded(
+                  child: _MetricCell(
+                    label: zh ? 'X 坐标' : 'X',
+                    value: '${x.toStringAsFixed(2)} m',
+                    compact: compact,
+                  ),
+                ),
+                const VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: Color(0xFFE2E8F0),
+                ),
+                Expanded(
+                  child: _MetricCell(
+                    label: zh ? 'Y 坐标' : 'Y',
+                    value: '${y.toStringAsFixed(2)} m',
+                    compact: compact,
+                  ),
+                ),
+                const VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: Color(0xFFE2E8F0),
+                ),
+                Expanded(
+                  child: _MetricCell(
+                    label: headingLabel,
+                    value:
+                        '${headingDeg >= 0 ? '+' : ''}${headingDeg.toStringAsFixed(0)}°',
+                    compact: compact,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _MetricPill extends StatelessWidget {
-  const _MetricPill({
+class _MetricCell extends StatelessWidget {
+  const _MetricCell({
     required this.label,
     required this.value,
     this.compact = false,
@@ -239,17 +239,10 @@ class _MetricPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 5 : 7,
-        vertical: compact ? 4 : 5,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.90),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFD6ECFA)),
-      ),
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 6),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             label,
@@ -257,20 +250,20 @@ class _MetricPill extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 9.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
               color: Color(0xFF64748B),
               letterSpacing: 0.2,
             ),
           ),
-          const SizedBox(height: 1),
+          const SizedBox(height: 1.5),
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: compact ? 11.5 : 12.5,
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFF0F2942),
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF0F172A),
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -280,7 +273,7 @@ class _MetricPill extends StatelessWidget {
   }
 }
 
-/// Sky-to-mint gradient metric bar for each active sensor block.
+/// Clean solid engineering indicator bar for each active sensor block.
 class SensorMetricTile extends StatelessWidget {
   const SensorMetricTile({
     super.key,
@@ -295,20 +288,15 @@ class SensorMetricTile extends StatelessWidget {
   final num value;
   final String unit;
 
-  List<Color> get _gradientColors => switch (sensorKey) {
+  Color get _barColor => switch (sensorKey) {
     'voltage' =>
-      value > 0 && value < 3.55
-          ? const [Color(0xFFF43F5E), Color(0xFFE11D48)]
-          : const [Color(0xFF0EA5E9), Color(0xFF2DD4BF)],
-    'pressureAltitude' || 'laserHeight' || 'obstacleLaser' => const [
-      Color(0xFF0284C7),
-      Color(0xFF2DD4BF),
-    ],
-    'opticalFlowX' || 'opticalFlowY' => const [
-      Color(0xFF14B8A6),
-      Color(0xFF22C55E),
-    ],
-    _ => const [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+      value > 0 && value < 3.60
+          ? const Color(0xFFDC2626)
+          : const Color(0xFF16A34A),
+    'pressureAltitude' || 'laserHeight' || 'obstacleLaser' =>
+      const Color(0xFF2563EB),
+    'opticalFlowX' || 'opticalFlowY' => const Color(0xFF0D9488),
+    _ => const Color(0xFF475569),
   };
 
   double get _progress {
@@ -325,9 +313,8 @@ class SensorMetricTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = _gradientColors;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -337,7 +324,7 @@ class SensorMetricTile extends StatelessWidget {
                 child: Text(
                   name,
                   style: const TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF475569),
                   ),
@@ -346,28 +333,28 @@ class SensorMetricTile extends StatelessWidget {
               Text(
                 '${value.toStringAsFixed(2)} $unit'.trim(),
                 style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F2942),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF0F172A),
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           Container(
-            height: 6.5,
+            height: 4.5,
             decoration: BoxDecoration(
-              color: const Color(0xFFE0F2FE),
-              borderRadius: BorderRadius.circular(999),
+              color: const Color(0xFFE9EEF4),
+              borderRadius: BorderRadius.circular(3),
             ),
             child: FractionallySizedBox(
               alignment: Alignment.centerLeft,
-              widthFactor: _progress.clamp(0.04, 1.0),
+              widthFactor: _progress.clamp(0.03, 1.0),
               child: Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  gradient: LinearGradient(colors: colors),
+                  borderRadius: BorderRadius.circular(3),
+                  color: _barColor,
                 ),
               ),
             ),

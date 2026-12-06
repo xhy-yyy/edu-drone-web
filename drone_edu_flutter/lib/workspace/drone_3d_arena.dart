@@ -36,10 +36,10 @@ class _ArenaSceneState extends ChangeNotifier {
   double headingDeg = 0;
   double pitchDeg = 0;
   double rollDeg = 0;
-  double camAzimuth = -0.62;
+  double camAzimuth = -0.58;
   double camElevation = 0.44;
-  double camDistance = 4.2;
-  double smoothCamYaw = -0.62;
+  double camDistance = 3.35;
+  double smoothCamYaw = -0.58;
   double smoothTargetX = 0;
   double smoothTargetY = 0;
   double smoothTargetZ = 0.30;
@@ -129,7 +129,7 @@ class _Drone3DArenaState extends State<Drone3DArena>
   late final AnimationController _ticker;
   final _scene = _ArenaSceneState();
   Duration _lastTick = Duration.zero;
-  double _scaleStartDistance = 4.2;
+  double _scaleStartDistance = 3.35;
   Offset _lastFocalPoint = Offset.zero;
 
   bool get _shouldAnimate =>
@@ -296,7 +296,7 @@ class _Drone3DArenaState extends State<Drone3DArena>
     final homeDist = math.sqrt(widget.x * widget.x + widget.y * widget.y);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(10),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -339,9 +339,9 @@ class _Drone3DArenaState extends State<Drone3DArena>
                 _scene.notifyRepaint();
               },
               onDoubleTap: () {
-                _scene.camAzimuth = -0.62;
+                _scene.camAzimuth = -0.58;
                 _scene.camElevation = 0.44;
-                _scene.camDistance = 4.2;
+                _scene.camDistance = 3.35;
                 if (_scene.mode != ArenaCameraMode.orbit) {
                   setState(() => _scene.mode = ArenaCameraMode.orbit);
                 }
@@ -371,9 +371,9 @@ class _Drone3DArenaState extends State<Drone3DArena>
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.90),
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(color: const Color(0xFFCFE8F8)),
+                      color: Colors.white.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFFD8E0EA)),
                     ),
                     child: Text(
                       widget.activeCommand != null &&
@@ -386,8 +386,8 @@ class _Drone3DArenaState extends State<Drone3DArena>
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: widget.compact ? 9.5 : 10,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF0369A1),
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF1E293B),
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -404,18 +404,14 @@ class _Drone3DArenaState extends State<Drone3DArena>
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: widget.simulating || widget.executing
-                              ? const Color(0xFFE0F2FE).withValues(alpha: 0.94)
-                              : widget.connected
-                              ? const Color(0xFFECFDF5).withValues(alpha: 0.94)
-                              : Colors.white.withValues(alpha: 0.88),
-                          borderRadius: BorderRadius.circular(7),
+                          color: Colors.white.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: widget.simulating || widget.executing
-                                ? const Color(0xFF7DD3FC)
+                                ? const Color(0xFFBFDBFE)
                                 : widget.connected
-                                ? const Color(0xFFA7F3D0)
-                                : const Color(0xFFCBD5E1),
+                                ? const Color(0xFFBBF7D0)
+                                : const Color(0xFFD8E0EA),
                           ),
                         ),
                         child: Row(
@@ -428,9 +424,9 @@ class _Drone3DArenaState extends State<Drone3DArena>
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: widget.simulating || widget.executing
-                                    ? const Color(0xFF0284C7)
+                                    ? const Color(0xFF2563EB)
                                     : widget.connected
-                                    ? const Color(0xFF059669)
+                                    ? const Color(0xFF16A34A)
                                     : const Color(0xFF94A3B8),
                               ),
                             ),
@@ -438,12 +434,12 @@ class _Drone3DArenaState extends State<Drone3DArena>
                               widget.statusLabel!,
                               style: TextStyle(
                                 fontSize: widget.compact ? 9.5 : 10,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 color: widget.simulating || widget.executing
-                                    ? const Color(0xFF0284C7)
+                                    ? const Color(0xFF1D4ED8)
                                     : widget.connected
-                                    ? const Color(0xFF059669)
-                                    : const Color(0xFF64748B),
+                                    ? const Color(0xFF15803D)
+                                    : const Color(0xFF475569),
                               ),
                             ),
                           ],
@@ -602,18 +598,18 @@ class _MiniOverlayBtn extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: Colors.white.withValues(alpha: 0.88),
-        borderRadius: BorderRadius.circular(8),
+        color: Colors.white.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(6),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(6),
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.all(5.5),
+            padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFCFE8F8)),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFFD8E0EA)),
             ),
-            child: Icon(icon, size: 15, color: const Color(0xFF0369A1)),
+            child: Icon(icon, size: 14.5, color: const Color(0xFF334155)),
           ),
         ),
       ),
@@ -638,20 +634,20 @@ class _MiniOverlayPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: highlight
-          ? const Color(0xFFFEF3C7).withValues(alpha: 0.94)
-          : Colors.white.withValues(alpha: 0.88),
-      borderRadius: BorderRadius.circular(7),
+          ? const Color(0xFFFFFBEB).withValues(alpha: 0.95)
+          : Colors.white.withValues(alpha: 0.92),
+      borderRadius: BorderRadius.circular(6),
       child: InkWell(
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(6),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+          padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 3.5),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(
               color: highlight
-                  ? const Color(0xFFFCD34D)
-                  : const Color(0xFFCFE8F8),
+                  ? const Color(0xFFF59E0B)
+                  : const Color(0xFFD8E0EA),
             ),
           ),
           child: Row(
@@ -659,10 +655,10 @@ class _MiniOverlayPill extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                size: 12.5,
+                size: 12,
                 color: highlight
-                    ? const Color(0xFFD97706)
-                    : const Color(0xFF0284C7),
+                    ? const Color(0xFFB45309)
+                    : const Color(0xFF475569),
               ),
               const SizedBox(width: 4),
               Text(
@@ -672,7 +668,7 @@ class _MiniOverlayPill extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   color: highlight
                       ? const Color(0xFF92400E)
-                      : const Color(0xFF0F2942),
+                      : const Color(0xFF1E293B),
                 ),
               ),
             ],
@@ -720,23 +716,23 @@ class _Drone3DArenaPainter extends CustomPainter {
   // Shared TextPainter cache to eliminate 1,500+ HarfBuzz layouts/sec on Android CPU
   static final Map<String, TextPainter> _labelCache = {};
 
-  // Reusable Paint instances
+  // Reusable Paint instances (clean matte CAD/studio palette)
   static final Paint _tileLightPaint = Paint()
-    ..color = Colors.white.withValues(alpha: 0.62);
+    ..color = const Color(0xFFFAFBFD).withValues(alpha: 0.88);
   static final Paint _tileAltPaint = Paint()
-    ..color = const Color(0xFFD6EEFC).withValues(alpha: 0.44);
+    ..color = const Color(0xFFEDF2F7).withValues(alpha: 0.84);
   static final Paint _minorGridPaint = Paint()
-    ..color = const Color(0xFF0EA5E9).withValues(alpha: 0.17)
+    ..color = const Color(0xFF94A3B8).withValues(alpha: 0.28)
     ..style = PaintingStyle.stroke
-    ..strokeWidth = 0.9;
+    ..strokeWidth = 0.8;
   static final Paint _axisXPaint = Paint()
-    ..color = const Color(0xFF0284C7).withValues(alpha: 0.46)
+    ..color = const Color(0xFFDC2626).withValues(alpha: 0.36)
     ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.45;
+    ..strokeWidth = 1.25;
   static final Paint _axisYPaint = Paint()
-    ..color = const Color(0xFF0D9488).withValues(alpha: 0.46)
+    ..color = const Color(0xFF16A34A).withValues(alpha: 0.36)
     ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.45;
+    ..strokeWidth = 1.25;
 
   late _Vec3 _camPos;
   late _Vec3 _camForward;
@@ -829,7 +825,7 @@ class _Drone3DArenaPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     _setupCamera(size);
 
-    // 1. Bright Open-Sky Horizon Atmosphere
+    // 1. Neutral Architectural Studio Backdrop (crisp light slate, zero candy cyan-mint glow)
     final bgRect = Offset.zero & size;
     canvas.drawRect(
       bgRect,
@@ -837,12 +833,12 @@ class _Drone3DArenaPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: [0.0, 0.42, 0.68, 1.0],
+          stops: [0.0, 0.44, 0.72, 1.0],
           colors: [
-            Color(0xFFC2E7FD),
-            Color(0xFFE3F4FF),
-            Color(0xFFF3FBFF),
-            Color(0xFFE9FBF4),
+            Color(0xFFE6ECF2),
+            Color(0xFFF3F6F9),
+            Color(0xFFF8FAFC),
+            Color(0xFFEDF1F5),
           ],
         ).createShader(bgRect),
     );
@@ -1211,7 +1207,7 @@ class _Drone3DArenaPainter extends CustomPainter {
           canvas,
           label,
           p.screen + const Offset(3, -5),
-          const Color(0x9E0369A1),
+          const Color(0xA6475569),
           8.5,
         );
       }
@@ -1219,25 +1215,39 @@ class _Drone3DArenaPainter extends CustomPainter {
   }
 
   void _drawHomeOriginLandmark(Canvas canvas) {
+    // Matte architectural landing pad with technical outer ring & H stencil
+    _draw3DCircle(
+      canvas,
+      const _Vec3(0, 0, 0.003),
+      0.44,
+      fill: const Color(0xDDE2E8F0),
+      stroke: const Color(0xFF64748B),
+      strokeWidth: 1.4,
+    );
     _draw3DCircle(
       canvas,
       const _Vec3(0, 0, 0.004),
-      0.42,
-      fill: const Color(0x61BAE6FD),
-      stroke: const Color(0xD90EA5E9),
-      strokeWidth: 1.5,
+      0.34,
+      fill: const Color(0xFFF8FAFC),
+      stroke: const Color(0xFF94A3B8),
+      strokeWidth: 0.9,
     );
-    _draw3DCircle(
-      canvas,
-      const _Vec3(0, 0, 0.005),
-      0.26,
-      stroke: const Color(0xB314B8A6),
-      strokeWidth: 1.1,
-    );
+    // Subtle front-direction (+Y) chevron tick on the pad rim
+    final pNorth = _project(const _Vec3(0, 0.41, 0.005));
+    final pNorthL = _project(const _Vec3(-0.045, 0.35, 0.005));
+    final pNorthR = _project(const _Vec3(0.045, 0.35, 0.005));
+    if (pNorth != null && pNorthL != null && pNorthR != null) {
+      final northTri = Path()
+        ..moveTo(pNorth.screen.dx, pNorth.screen.dy)
+        ..lineTo(pNorthL.screen.dx, pNorthL.screen.dy)
+        ..lineTo(pNorthR.screen.dx, pNorthR.screen.dy)
+        ..close();
+      canvas.drawPath(northTri, Paint()..color = const Color(0xFFEA580C));
+    }
 
     final hPaint = Paint()
-      ..color = const Color(0xC70284C7)
-      ..strokeWidth = 1.8
+      ..color = const Color(0xFF475569)
+      ..strokeWidth = 1.9
       ..strokeCap = StrokeCap.round;
     void line3d(_Vec3 a, _Vec3 b) {
       final pa = _project(a), pb = _project(b);
@@ -1257,18 +1267,18 @@ class _Drone3DArenaPainter extends CustomPainter {
         pb.screen,
         pt.screen,
         Paint()
-          ..color = const Color(0x6B0EA5E9)
-          ..strokeWidth = 1.4,
+          ..color = const Color(0x8894A3B8)
+          ..strokeWidth = 1.15,
       );
       for (final hz in [1.0, 2.0, 3.0]) {
         final pm = _project(_Vec3(poleX, poleY, hz));
         if (pm != null) {
-          canvas.drawCircle(pm.screen, 2.2, Paint()..color = const Color(0xBF0284C7));
+          canvas.drawCircle(pm.screen, 2.0, Paint()..color = const Color(0xFF64748B));
           _drawCachedLabel(
             canvas,
             '${hz.toStringAsFixed(0)}m',
             pm.screen + const Offset(5, -5),
-            const Color(0xCC0284C7),
+            const Color(0xFF64748B),
             8.5,
           );
         }
@@ -1284,8 +1294,8 @@ class _Drone3DArenaPainter extends CustomPainter {
           pHome.screen,
           pDroneG.screen,
           Paint()
-            ..color = const Color(0x4D14B8A6)
-            ..strokeWidth = 1.2,
+            ..color = const Color(0x6664748B)
+            ..strokeWidth = 1.1,
         );
       }
     }
@@ -1328,9 +1338,9 @@ class _Drone3DArenaPainter extends CustomPainter {
       canvas.drawPath(
         groundPath,
         Paint()
-          ..color = const Color(0x400EA5E9)
+          ..color = const Color(0x3864748B)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
+          ..strokeWidth = 1.4
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
@@ -1339,18 +1349,18 @@ class _Drone3DArenaPainter extends CustomPainter {
       canvas.drawPath(
         airPath,
         Paint()
-          ..color = const Color(0x4D38BDF8)
+          ..color = const Color(0x2E2563EB)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 5.0
+          ..strokeWidth = 4.2
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
       canvas.drawPath(
         airPath,
         Paint()
-          ..color = const Color(0xFF0284C7)
+          ..color = const Color(0xFF2563EB)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2
+          ..strokeWidth = 2.0
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
@@ -1362,19 +1372,33 @@ class _Drone3DArenaPainter extends CustomPainter {
     final pg = _project(groundCenter);
     final pd = _project(_Vec3(scene.droneX, scene.droneY, _curDroneZ));
 
-    final shadowScale = (1.0 - _curDroneZ * 0.16).clamp(0.42, 1.0);
-    final shadowAlpha = (0.28 - _curDroneZ * 0.06).clamp(0.08, 0.28);
+    // Soft 3-layer feathered ambient occlusion contact shadow (no hard bullseye rings)
+    final shadowScale = (1.0 - _curDroneZ * 0.14).clamp(0.48, 1.0);
+    final baseAlpha = (0.24 - _curDroneZ * 0.06).clamp(0.08, 0.24);
     _draw3DCircle(
       canvas,
       groundCenter,
-      0.20 * shadowScale,
-      fill: const Color(0xFF0F2942).withValues(alpha: shadowAlpha),
+      0.36 * shadowScale,
+      fill: const Color(0xFF0F172A).withValues(alpha: baseAlpha * 0.28),
+    );
+    _draw3DCircle(
+      canvas,
+      groundCenter,
+      0.26 * shadowScale,
+      fill: const Color(0xFF0F172A).withValues(alpha: baseAlpha * 0.38),
+    );
+    _draw3DCircle(
+      canvas,
+      groundCenter,
+      0.16 * shadowScale,
+      fill: const Color(0xFF0F172A).withValues(alpha: baseAlpha * 0.50),
     );
 
-    if (pg != null && pd != null && _curDroneZ > 0.03) {
+    // Subtle technical downward TOF laser plumb line when airborne
+    if (pg != null && pd != null && _curDroneZ > 0.04) {
       final laserPath = Path();
       final totalDist = (pg.screen - pd.screen).distance;
-      final steps = (totalDist / 7.0).floor().clamp(1, 36);
+      final steps = (totalDist / 6.5).floor().clamp(1, 40);
       for (var i = 0; i < steps; i += 2) {
         final t0 = i / steps;
         final t1 = math.min(1.0, (i + 1) / steps);
@@ -1388,22 +1412,27 @@ class _Drone3DArenaPainter extends CustomPainter {
         laserPath,
         Paint()
           ..color = scene.activeLink
-              ? const Color(0xD10EA5E9)
-              : const Color(0x9994A3B8)
+              ? const Color(0xB8DC2626)
+              : const Color(0x8864748B)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
+          ..strokeWidth = 1.2,
       );
       _draw3DCircle(
         canvas,
         groundCenter,
-        0.11,
-        stroke: const Color(0xB80EA5E9),
-        strokeWidth: 1.2,
+        0.085,
+        stroke: scene.activeLink
+            ? const Color(0x99DC2626)
+            : const Color(0x8864748B),
+        strokeWidth: 1.0,
       );
       canvas.drawCircle(
         pg.screen,
-        2.8,
-        Paint()..color = const Color(0xFF0EA5E9),
+        2.3,
+        Paint()
+          ..color = scene.activeLink
+              ? const Color(0xFFDC2626)
+              : const Color(0xFF64748B),
       );
     }
   }
@@ -1412,134 +1441,52 @@ class _Drone3DArenaPainter extends CustomPainter {
     final drawables = <(double depth, void Function() draw)>[];
 
     final visualBoost =
-        _curCamDist > 9.0 ? (_curCamDist / 9.0).clamp(1.0, 3.2) : 1.0;
-    final arm = 0.22 * visualBoost;
-    final rotorR = 0.13 * visualBoost;
-    final bScale = visualBoost;
+        _curCamDist > 8.5 ? (_curCamDist / 8.5).clamp(1.0, 3.0) : 1.0;
+    final s = visualBoost;
+    // Offset fuselage so rubber landing feet rest cleanly on z = 0 when landed
+    final zDeck = 0.068 * s;
+    final arm = 0.215 * s;
+    final rotorR = 0.132 * s;
+    final guardR = 0.152 * s;
 
-    final rotorColor = scene.airborne
-        ? const Color(0xFF0EA5E9)
-        : scene.armed
-        ? const Color(0xFFF59E0B)
-        : scene.activeLink
-        ? const Color(0xFF14B8A6)
-        : const Color(0xFF64748B);
+    // 3-point studio lighting helper (signed key light + cool sky fill)
+    final keyLight = const _Vec3(-0.46, 0.36, 0.81).normalized();
 
-    final motors = [
-      (pos: _Vec3(-arm, arm, 0.018 * bScale), isFront: true, dir: 1.0),
-      (pos: _Vec3(arm, arm, 0.018 * bScale), isFront: true, dir: -1.0),
-      (pos: _Vec3(-arm, -arm, 0.018 * bScale), isFront: false, dir: -1.0),
-      (pos: _Vec3(arm, -arm, 0.018 * bScale), isFront: false, dir: 1.0),
-    ];
-
-    for (final m in motors) {
-      final rootWorld =
-          _droneToWorld(_Vec3(m.pos.x * 0.25, m.pos.y * 0.25, 0.008 * bScale));
-      final tipWorld = _droneToWorld(m.pos);
-      final skidWorld =
-          _droneToWorld(_Vec3(m.pos.x * 0.94, m.pos.y * 0.94, -0.07 * bScale));
-      final pRoot = _project(rootWorld);
-      final pTip = _project(tipWorld);
-      final pSkid = _project(skidWorld);
-
-      if (pRoot != null && pTip != null) {
-        final avgDepth = (pRoot.depth + pTip.depth) * 0.5;
-        drawables.add((avgDepth + 0.02, () {
-          if (pSkid != null) {
-            canvas.drawLine(
-              pTip.screen,
-              pSkid.screen,
-              Paint()
-                ..color = const Color(0xFF1E293B)
-                ..strokeWidth = (pTip.scale * 0.016 * bScale).clamp(1.5, 4.0)
-                ..strokeCap = StrokeCap.round,
-            );
-          }
-          final w = (pTip.scale * 0.028 * bScale).clamp(2.5, 6.8);
-          canvas.drawLine(
-            pRoot.screen,
-            pTip.screen,
-            Paint()
-              ..color = const Color(0xFF1E293B)
-              ..strokeWidth = w
-              ..strokeCap = StrokeCap.round,
-          );
-          canvas.drawLine(
-            Offset.lerp(pRoot.screen, pTip.screen, 0.22)!,
-            Offset.lerp(pRoot.screen, pTip.screen, 0.78)!,
-            Paint()
-              ..color = (m.isFront ? rotorColor : const Color(0xFF14B8A6))
-                  .withValues(alpha: 0.85)
-              ..strokeWidth = (w * 0.34).clamp(1.0, 2.2)
-              ..strokeCap = StrokeCap.round,
-          );
-          final mr = (pTip.scale * 0.03 * bScale).clamp(2.8, 7.0);
-          canvas.drawCircle(
-            pTip.screen,
-            mr,
-            Paint()..color = const Color(0xFF0F172A),
-          );
-          canvas.drawCircle(
-            pTip.screen,
-            mr * 0.72,
-            Paint()..color = const Color(0xFF64748B),
-          );
-          canvas.drawCircle(
-            pTip.screen + Offset(0, mr * 0.55),
-            (mr * 0.42).clamp(1.5, 3.0),
-            Paint()
-              ..color = m.isFront
-                  ? (scene.activeLink ? scene.ledColor : const Color(0xFF94A3B8))
-                  : (scene.activeLink
-                        ? const Color(0xFF10B981)
-                        : const Color(0xFF94A3B8)),
-          );
-        }));
-
-        final rotorCenterLocal =
-            _Vec3(m.pos.x, m.pos.y, m.pos.z + 0.03 * bScale);
-        final pRotor = _project(_droneToWorld(rotorCenterLocal));
-        if (pRotor != null) {
-          drawables.add((pRotor.depth - 0.01, () {
-            _draw3DRotor(
-              canvas,
-              rotorCenterLocal,
-              rotorR,
-              scene.rotorPhase * m.dir + (m.isFront ? 0.5 : 1.7),
-              m.isFront ? rotorColor : const Color(0xFF14B8A6),
-            );
-          }));
-        }
-      }
-    }
-
-    // Faceted Carbon-Titanium + Matte Pearl-White Fuselage
-    final nose = _Vec3(0, 0.17 * bScale, 0.0);
-    final tail = _Vec3(0, -0.15 * bScale, 0.008 * bScale);
-    final topF = _Vec3(0, 0.095 * bScale, 0.065 * bScale);
-    final topB = _Vec3(0, -0.085 * bScale, 0.058 * bScale);
-    final leftF = _Vec3(-0.08 * bScale, 0.07 * bScale, 0.018 * bScale);
-    final rightF = _Vec3(0.08 * bScale, 0.07 * bScale, 0.018 * bScale);
-    final leftB = _Vec3(-0.07 * bScale, -0.095 * bScale, 0.018 * bScale);
-    final rightB = _Vec3(0.07 * bScale, -0.095 * bScale, 0.018 * bScale);
-    final botF = _Vec3(0, 0.078 * bScale, -0.038 * bScale);
-    final botB = _Vec3(0, -0.078 * bScale, -0.035 * bScale);
-
-    void addFace(List<_Vec3> localVerts, Color baseColor, {Color? stroke}) {
+    void addFace(
+      List<_Vec3> localVerts,
+      Color baseColor, {
+      Color? stroke,
+      double strokeWidth = 0.75,
+      double depthBias = 0.0,
+      bool unlit = false,
+    }) {
       final worldVerts = localVerts.map(_droneToWorld).toList();
       final projected = worldVerts.map(_project).toList();
       if (projected.any((p) => p == null)) return;
 
-      final e1 = worldVerts[1] - worldVerts[0];
-      final e2 = worldVerts[2] - worldVerts[0];
-      final normal = e1.cross(e2).normalized();
-      const lightDir = _Vec3(-0.45, 0.35, 0.82);
-      final ndl = normal.dot(lightDir).abs().clamp(0.35, 1.0);
-      final shaded =
-          Color.lerp(const Color(0xFF0F2942), baseColor, 0.42 + ndl * 0.58)!;
+      Color fillColor = baseColor;
+      if (!unlit && worldVerts.length >= 3) {
+        final e1 = worldVerts[1] - worldVerts[0];
+        final e2 = worldVerts[2] - worldVerts[0];
+        var normal = e1.cross(e2).normalized();
+        // Ensure face normal points toward camera so winding stays consistent
+        final viewDir = (_camPos - worldVerts[0]).normalized();
+        if (normal.dot(viewDir) < 0) {
+          normal = _Vec3(-normal.x, -normal.y, -normal.z);
+        }
+        final ndl = normal.dot(keyLight);
+        final sky = normal.z * 0.5 + 0.5;
+        final lum = (0.56 + ndl * 0.34 + sky * 0.14).clamp(0.36, 1.08);
+        fillColor = lum >= 1.0
+            ? Color.lerp(baseColor, Colors.white, (lum - 1.0) * 1.4)!
+            : Color.lerp(const Color(0xFF0F172A), baseColor, lum)!;
+      }
 
       final avgDepth =
-          projected.fold<double>(0, (s, p) => s + p!.depth) / projected.length;
+          projected.fold<double>(0, (acc, p) => acc + p!.depth) /
+              projected.length +
+          depthBias;
+
       drawables.add((avgDepth, () {
         final path = Path()
           ..moveTo(projected.first!.screen.dx, projected.first!.screen.dy);
@@ -1547,85 +1494,444 @@ class _Drone3DArenaPainter extends CustomPainter {
           path.lineTo(projected[i]!.screen.dx, projected[i]!.screen.dy);
         }
         path.close();
-        canvas.drawPath(path, Paint()..color = shaded);
+        canvas.drawPath(path, Paint()..color = fillColor);
         if (stroke != null) {
           canvas.drawPath(
             path,
             Paint()
               ..color = stroke
               ..style = PaintingStyle.stroke
-              ..strokeWidth = 0.85,
+              ..strokeWidth = strokeWidth
+              ..strokeJoin = StrokeJoin.round,
           );
         }
       }));
     }
 
-    addFace([nose, leftF, botF], const Color(0xFF1E293B));
-    addFace([nose, botF, rightF], const Color(0xFF1E293B));
-    addFace([leftF, leftB, botB, botF], const Color(0xFF0F172A));
-    addFace([rightF, botF, botB, rightB], const Color(0xFF0F172A));
-    addFace([tail, botB, leftB], const Color(0xFF1E293B));
-    addFace([tail, rightB, botB], const Color(0xFF1E293B));
+    void addBox(
+      double x0,
+      double x1,
+      double y0,
+      double y1,
+      double z0,
+      double z1,
+      Color topColor,
+      Color sideColor,
+      Color botColor, {
+      Color? stroke,
+    }) {
+      final b00 = _Vec3(x0, y0, z0);
+      final b10 = _Vec3(x1, y0, z0);
+      final b11 = _Vec3(x1, y1, z0);
+      final b01 = _Vec3(x0, y1, z0);
+      final t00 = _Vec3(x0, y0, z1);
+      final t10 = _Vec3(x1, y0, z1);
+      final t11 = _Vec3(x1, y1, z1);
+      final t01 = _Vec3(x0, y1, z1);
+      addFace([b00, b01, b11, b10], botColor);
+      addFace([b00, b10, t10, t00], sideColor, stroke: stroke);
+      addFace([b10, b11, t11, t10], sideColor, stroke: stroke);
+      addFace([b11, b01, t01, t11], sideColor, stroke: stroke);
+      addFace([b01, b00, t00, t01], sideColor, stroke: stroke);
+      addFace([t00, t10, t11, t01], topColor, stroke: stroke);
+    }
 
-    addFace([nose, topF, leftF], const Color(0xFFF1F5F9), stroke: const Color(0xB3FFFFFF));
-    addFace([nose, rightF, topF], const Color(0xFFFFFFFF), stroke: const Color(0xCCFFFFFF));
-    addFace([leftF, topF, topB, leftB], const Color(0xFFE2E8F0), stroke: const Color(0x99FFFFFF));
-    addFace([rightF, rightB, topB, topF], const Color(0xFFF8FAFC), stroke: const Color(0xBFFFFFFF));
-    addFace([tail, leftB, topB], const Color(0xFFCBD5E1), stroke: const Color(0x80FFFFFF));
-    addFace([tail, topB, rightB], const Color(0xFFE2E8F0), stroke: const Color(0x99FFFFFF));
+    // ACFly EDU authentic Props-Out motor layout:
+    // M1 Left-Front (CCW +1), M4 Right-Front (CW -1),
+    // M2 Left-Rear (CW -1),   M3 Right-Rear (CCW +1)
+    final motors = [
+      (pos: _Vec3(-arm, arm, zDeck + 0.012 * s), isFront: true, dir: 1.0, phaseOff: 0.4),
+      (pos: _Vec3(arm, arm, zDeck + 0.012 * s), isFront: true, dir: -1.0, phaseOff: 1.9),
+      (pos: _Vec3(-arm, -arm, zDeck + 0.012 * s), isFront: false, dir: -1.0, phaseOff: 1.1),
+      (pos: _Vec3(arm, -arm, zDeck + 0.012 * s), isFront: false, dir: 1.0, phaseOff: 2.6),
+    ];
 
-    // Front Optical Gimbal Lens + GPU-friendly soft LED halo (no MaskFilter.blur!)
-    final camLensPos =
-        _project(_droneToWorld(_Vec3(0, 0.168 * bScale, -0.012 * bScale)));
-    if (camLensPos != null) {
-      drawables.add((camLensPos.depth - 0.03, () {
-        final lr = (camLensPos.scale * 0.028 * bScale).clamp(2.6, 6.8);
-        if (scene.activeLink) {
+    // 1. 3D Tapered Carbon Arms, Brushless Motor Pods, Landing Feet & 360° Prop Guards
+    for (final m in motors) {
+      final mx = m.pos.x;
+      final my = m.pos.y;
+      final mz = m.pos.z;
+      final len = math.sqrt(mx * mx + my * my);
+      final ux = mx / len;
+      final uy = my / len;
+      final px = -uy;
+      final py = ux;
+
+      // Tapered 3D carbon arm beam (root -> motor pod)
+      final rx = mx * 0.24;
+      final ry = my * 0.24;
+      final rootW = 0.026 * s;
+      final tipW = 0.016 * s;
+      final zArmTop = mz - 0.002 * s;
+      final zArmBot = mz - 0.018 * s;
+
+      final rtL = _Vec3(rx + px * rootW, ry + py * rootW, zArmTop);
+      final rtR = _Vec3(rx - px * rootW, ry - py * rootW, zArmTop);
+      final ttL = _Vec3(mx + px * tipW, my + py * tipW, zArmTop);
+      final ttR = _Vec3(mx - px * tipW, my - py * tipW, zArmTop);
+      final rbL = _Vec3(rx + px * rootW * 0.88, ry + py * rootW * 0.88, zArmBot);
+      final rbR = _Vec3(rx - px * rootW * 0.88, ry - py * rootW * 0.88, zArmBot);
+      final tbL = _Vec3(mx + px * tipW * 0.88, my + py * tipW * 0.88, zArmBot);
+      final tbR = _Vec3(mx - px * tipW * 0.88, my - py * tipW * 0.88, zArmBot);
+
+      addFace([rtL, ttL, ttR, rtR], const Color(0xFF334155), stroke: const Color(0x5594A3B8), strokeWidth: 0.6);
+      addFace([rbL, rbR, tbR, tbL], const Color(0xFF0F172A));
+      addFace([rtL, rbL, tbL, ttL], const Color(0xFF1E293B));
+      addFace([rtR, ttR, tbR, rbR], const Color(0xFF1E293B));
+
+      // Integrated rubberized landing foot strut directly under each motor pod
+      final footTop = _project(_droneToWorld(_Vec3(mx * 0.96, my * 0.96, zArmBot)));
+      final footBot = _project(_droneToWorld(_Vec3(mx * 1.01, my * 1.01, 0.004 * s)));
+      if (footTop != null && footBot != null) {
+        final fDepth = (footTop.depth + footBot.depth) * 0.5 + 0.015;
+        drawables.add((fDepth, () {
+          final sw = (footTop.scale * 0.016 * s).clamp(1.8, 4.2);
+          canvas.drawLine(
+            footTop.screen,
+            footBot.screen,
+            Paint()
+              ..color = const Color(0xFF334155)
+              ..strokeWidth = sw
+              ..strokeCap = StrokeCap.round,
+          );
           canvas.drawCircle(
-            camLensPos.screen,
-            lr * 2.1,
-            Paint()..color = scene.ledColor.withValues(alpha: 0.22),
+            footBot.screen,
+            (sw * 0.65).clamp(1.6, 3.4),
+            Paint()..color = const Color(0xFF0F172A),
+          );
+        }));
+      }
+
+      // Cylindrical brushless motor pod (mount base + copper stator band + dark bell)
+      final podBot = _project(_droneToWorld(_Vec3(mx, my, mz - 0.014 * s)));
+      final podMid = _project(_droneToWorld(_Vec3(mx, my, mz + 0.004 * s)));
+      final podTop = _project(_droneToWorld(_Vec3(mx, my, mz + 0.018 * s)));
+      if (podBot != null && podMid != null && podTop != null) {
+        drawables.add((podMid.depth - 0.002, () {
+          final mr = (podMid.scale * 0.032 * s).clamp(3.2, 8.2);
+          // Motor housing cylinder body
+          canvas.drawLine(
+            podBot.screen,
+            podTop.screen,
+            Paint()
+              ..color = const Color(0xFF1E293B)
+              ..strokeWidth = mr * 1.95
+              ..strokeCap = StrokeCap.round,
+          );
+          // Copper stator coil accent band
+          canvas.drawCircle(
+            podMid.screen,
+            mr * 0.88,
+            Paint()..color = const Color(0xFFB45309),
+          );
+          // Brushed dark-aluminum bell top
+          canvas.drawCircle(
+            podTop.screen,
+            mr * 0.92,
+            Paint()..color = const Color(0xFF334155),
+          );
+          canvas.drawCircle(
+            podTop.screen,
+            mr * 0.88,
+            Paint()
+              ..color = const Color(0xFF94A3B8)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.85,
+          );
+          // Subtle under-motor navigation LED dot
+          final ledDot = podBot.screen + Offset(0, mr * 0.45);
+          canvas.drawCircle(
+            ledDot,
+            (mr * 0.30).clamp(1.3, 2.4),
+            Paint()
+              ..color = m.isFront
+                  ? (scene.activeLink ? scene.ledColor : const Color(0xFF94A3B8))
+                  : (scene.activeLink
+                        ? const Color(0xFF16A34A)
+                        : const Color(0xFF94A3B8)),
+          );
+        }));
+      }
+
+      // 360° Classroom Propeller Guard Ring (outer bumper + 2 radial struts)
+      final guardCenterTop = _Vec3(mx, my, mz + 0.024 * s);
+      final guardCenterBot = _Vec3(mx, my, mz + 0.002 * s);
+      final pGuardCenter = _project(_droneToWorld(guardCenterTop));
+      if (pGuardCenter != null) {
+        const segs = 22;
+        final topPts = <_Projected?>[];
+        final botPts = <_Projected?>[];
+        for (var i = 0; i <= segs; i++) {
+          final a = (i / segs) * math.pi * 2;
+          final ox = math.cos(a) * guardR;
+          final oy = math.sin(a) * guardR;
+          topPts.add(_project(_droneToWorld(_Vec3(mx + ox, my + oy, guardCenterTop.z))));
+          botPts.add(_project(_droneToWorld(_Vec3(mx + ox, my + oy, guardCenterBot.z))));
+        }
+
+        // Two radial guard brace struts from motor mount to outer guard rim
+        final spokeAngles = [
+          math.atan2(uy, ux) + 0.92,
+          math.atan2(uy, ux) - 0.92,
+        ];
+        for (final sa in spokeAngles) {
+          final pA = _project(_droneToWorld(_Vec3(mx, my, mz - 0.004 * s)));
+          final pB = _project(
+            _droneToWorld(
+              _Vec3(
+                mx + math.cos(sa) * guardR,
+                my + math.sin(sa) * guardR,
+                guardCenterBot.z,
+              ),
+            ),
+          );
+          if (pA != null && pB != null) {
+            drawables.add(((pA.depth + pB.depth) * 0.5 + 0.004, () {
+              canvas.drawLine(
+                pA.screen,
+                pB.screen,
+                Paint()
+                  ..color = const Color(0xFF475569)
+                  ..strokeWidth = (pA.scale * 0.011 * s).clamp(1.2, 2.6)
+                  ..strokeCap = StrokeCap.round,
+              );
+            }));
+          }
+        }
+
+        // Depth-sorted guard wall segments so near/far rim occludes the rotor cleanly
+        for (var i = 0; i < segs; i++) {
+          final t0 = topPts[i];
+          final t1 = topPts[i + 1];
+          final b0 = botPts[i];
+          final b1 = botPts[i + 1];
+          if (t0 == null || t1 == null || b0 == null || b1 == null) continue;
+          final midAngle = ((i + 0.5) / segs) * math.pi * 2;
+          // Highlight front-facing outer arc of front guards in safety orange for instant nose clarity
+          final sinA = math.sin(midAngle);
+          final isNoseAccent = m.isFront && sinA > 0.25;
+          final segDepth = (t0.depth + t1.depth + b0.depth + b1.depth) * 0.25;
+          final wallColor = isNoseAccent
+              ? const Color(0xFFEA580C)
+              : const Color(0xFF334155);
+          final rimColor = isNoseAccent
+              ? const Color(0xFFFB923C)
+              : const Color(0xFF64748B);
+          drawables.add((segDepth, () {
+            final wall = Path()
+              ..moveTo(t0.screen.dx, t0.screen.dy)
+              ..lineTo(t1.screen.dx, t1.screen.dy)
+              ..lineTo(b1.screen.dx, b1.screen.dy)
+              ..lineTo(b0.screen.dx, b0.screen.dy)
+              ..close();
+            canvas.drawPath(wall, Paint()..color = wallColor);
+            canvas.drawLine(
+              t0.screen,
+              t1.screen,
+              Paint()
+                ..color = rimColor
+                ..strokeWidth = 1.25
+                ..strokeCap = StrokeCap.round,
+            );
+          }));
+        }
+      }
+
+      // Sculpted 2-Blade Airfoil Propeller + Motion-Blur Fan
+      final rotorCenterLocal = _Vec3(mx, my, mz + 0.025 * s);
+      final pRotor = _project(_droneToWorld(rotorCenterLocal));
+      if (pRotor != null) {
+        drawables.add((pRotor.depth - 0.008, () {
+          _draw3DRotor(
+            canvas,
+            rotorCenterLocal,
+            rotorR,
+            scene.rotorPhase * m.dir + m.phaseOff,
+            isFront: m.isFront,
+            spinDir: m.dir,
+          );
+        }));
+      }
+    }
+
+    // 2. Underslung LiPo Battery Pack + Bottom Optical-Flow/TOF Belly Sensor
+    addBox(
+      -0.052 * s,
+      0.052 * s,
+      -0.098 * s,
+      0.068 * s,
+      0.022 * s,
+      zDeck - 0.012 * s,
+      const Color(0xFF1E293B),
+      const Color(0xFF1E293B),
+      const Color(0xFF0F172A),
+      stroke: const Color(0x55475569),
+    );
+    // Lower Carbon Chassis Deck
+    addBox(
+      -0.078 * s,
+      0.078 * s,
+      -0.118 * s,
+      0.118 * s,
+      zDeck - 0.012 * s,
+      zDeck + 0.006 * s,
+      const Color(0xFF334155),
+      const Color(0xFF1E293B),
+      const Color(0xFF0F172A),
+      stroke: const Color(0x66475569),
+    );
+
+    // 3. Sculpted Matte Ceramic-White Upper Canopy Shell (Chamfered Crown + Sloped Nose/Tail)
+    final zMid = zDeck + 0.006 * s;
+    final zTop = zDeck + 0.050 * s;
+
+    // Mid-waist perimeter (octagonal industrial contour)
+    final mFL = _Vec3(-0.078 * s, 0.088 * s, zMid);
+    final mFR = _Vec3(0.078 * s, 0.088 * s, zMid);
+    final mNoseL = _Vec3(-0.046 * s, 0.148 * s, zMid + 0.006 * s);
+    final mNoseR = _Vec3(0.046 * s, 0.148 * s, zMid + 0.006 * s);
+    final mBL = _Vec3(-0.072 * s, -0.095 * s, zMid);
+    final mBR = _Vec3(0.072 * s, -0.095 * s, zMid);
+    final mTailL = _Vec3(-0.044 * s, -0.142 * s, zMid + 0.004 * s);
+    final mTailR = _Vec3(0.044 * s, -0.142 * s, zMid + 0.004 * s);
+
+    // Sculpted upper crown plateau
+    final cFL = _Vec3(-0.052 * s, 0.072 * s, zTop);
+    final cFR = _Vec3(0.052 * s, 0.072 * s, zTop);
+    final cBL = _Vec3(-0.048 * s, -0.074 * s, zTop - 0.004 * s);
+    final cBR = _Vec3(0.048 * s, -0.074 * s, zTop - 0.004 * s);
+
+    const canopyLight = Color(0xFFF8FAFC);
+    const canopyMid = Color(0xFFEFF3F8);
+    const canopySide = Color(0xFFE2E8F0);
+    const seamStroke = Color(0x8894A3B8);
+
+    // Top crown deck
+    addFace([cFL, cFR, cBR, cBL], canopyLight, stroke: seamStroke);
+    // Front sloped hood & nose cheeks
+    addFace([mNoseL, mNoseR, cFR, cFL], canopyLight, stroke: seamStroke);
+    addFace([mFL, mNoseL, cFL], canopyMid, stroke: seamStroke);
+    addFace([mNoseR, mFR, cFR], canopyMid, stroke: seamStroke);
+    // Sculpted side cowls
+    addFace([mBL, mFL, cFL, cBL], canopySide, stroke: seamStroke);
+    addFace([mFR, mBR, cBR, cFR], canopySide, stroke: seamStroke);
+    // Rear sloped battery hatch & tail cheeks
+    addFace([cBL, cBR, mTailR, mTailL], canopyMid, stroke: seamStroke);
+    addFace([mBL, cBL, mTailL], canopySide, stroke: seamStroke);
+    addFace([cBR, mBR, mTailR], canopySide, stroke: seamStroke);
+
+    // Front recessed black optical visor plate (between nose deck & lower chassis)
+    final vBL = _Vec3(-0.042 * s, 0.146 * s, zDeck - 0.010 * s);
+    final vBR = _Vec3(0.042 * s, 0.146 * s, zDeck - 0.010 * s);
+    addFace([vBL, vBR, mNoseR, mNoseL], const Color(0xFF0F172A), unlit: true);
+
+    // Top cooling louver vents (3 crisp recessed dark slots on top deck)
+    for (final vy in [-0.044, -0.018, 0.008]) {
+      final pL = _project(_droneToWorld(_Vec3(-0.028 * s, vy * s, zTop + 0.002 * s)));
+      final pR = _project(_droneToWorld(_Vec3(0.028 * s, vy * s, zTop + 0.002 * s)));
+      if (pL != null && pR != null) {
+        drawables.add(((pL.depth + pR.depth) * 0.5 - 0.016, () {
+          canvas.drawLine(
+            pL.screen,
+            pR.screen,
+            Paint()
+              ..color = const Color(0xFF475569)
+              ..strokeWidth = (pL.scale * 0.0075 * s).clamp(1.0, 2.0)
+              ..strokeCap = StrokeCap.round,
+          );
+        }));
+      }
+    }
+
+    // Programmable RGB LED Diffuser Bar across upper nose brow (responds live to 0x26 RGB block!)
+    final ledL = _project(_droneToWorld(_Vec3(-0.036 * s, 0.118 * s, zMid + 0.026 * s)));
+    final ledR = _project(_droneToWorld(_Vec3(0.036 * s, 0.118 * s, zMid + 0.026 * s)));
+    if (ledL != null && ledR != null) {
+      final ledDepth = (ledL.depth + ledR.depth) * 0.5 - 0.006;
+      drawables.add((ledDepth, () {
+        final barW = (ledL.scale * 0.014 * s).clamp(2.2, 4.8);
+        if (scene.activeLink) {
+          canvas.drawLine(
+            ledL.screen,
+            ledR.screen,
+            Paint()
+              ..color = scene.ledColor.withValues(alpha: 0.28)
+              ..strokeWidth = barW * 2.1
+              ..strokeCap = StrokeCap.round,
           );
         }
+        canvas.drawLine(
+          ledL.screen,
+          ledR.screen,
+          Paint()
+            ..color = scene.activeLink
+                ? scene.ledColor
+                : const Color(0xFF94A3B8)
+            ..strokeWidth = barW
+            ..strokeCap = StrokeCap.round,
+        );
+      }));
+    }
+
+    // Front Optical Camera Lens inside visor (metallic bezel + dark glass + subtle reflection)
+    final camLensPos =
+        _project(_droneToWorld(_Vec3(0, 0.150 * s, zDeck - 0.001 * s)));
+    if (camLensPos != null) {
+      drawables.add((camLensPos.depth - 0.012, () {
+        final lr = (camLensPos.scale * 0.020 * s).clamp(2.4, 5.8);
         canvas.drawCircle(
           camLensPos.screen,
-          lr,
+          lr * 1.15,
+          Paint()..color = const Color(0xFF64748B),
+        );
+        canvas.drawCircle(
+          camLensPos.screen,
+          lr * 0.88,
           Paint()..color = const Color(0xFF020617),
         );
         canvas.drawCircle(
           camLensPos.screen,
-          lr * 0.65,
-          Paint()
-            ..color = scene.activeLink
-                ? scene.ledColor
-                : const Color(0xFF0369A1),
+          lr * 0.45,
+          Paint()..color = const Color(0xFF1E3A5F),
         );
         canvas.drawCircle(
-          camLensPos.screen - Offset(lr * 0.25, lr * 0.25),
-          lr * 0.24,
-          Paint()..color = Colors.white,
+          camLensPos.screen - Offset(lr * 0.26, lr * 0.26),
+          (lr * 0.22).clamp(0.8, 1.8),
+          Paint()..color = Colors.white.withValues(alpha: 0.85),
         );
       }));
     }
 
-    // Forward Heading Pointer
-    final noseTip = _project(_droneToWorld(_Vec3(0, 0.21 * bScale, 0.0)));
-    final arrowTip = _project(_droneToWorld(_Vec3(0, 0.42 * bScale, 0.0)));
-    if (noseTip != null && arrowTip != null) {
-      drawables.add((arrowTip.depth + 0.01, () {
+    // Rear Tail Status Bar (green when linked, slate when idle)
+    final tailL = _project(_droneToWorld(_Vec3(-0.028 * s, -0.140 * s, zMid + 0.006 * s)));
+    final tailR = _project(_droneToWorld(_Vec3(0.028 * s, -0.140 * s, zMid + 0.006 * s)));
+    if (tailL != null && tailR != null) {
+      drawables.add(((tailL.depth + tailR.depth) * 0.5 - 0.005, () {
         canvas.drawLine(
-          noseTip.screen,
-          arrowTip.screen,
+          tailL.screen,
+          tailR.screen,
           Paint()
-            ..color = const Color(0xC70EA5E9)
-            ..strokeWidth = 1.6
+            ..color = scene.activeLink
+                ? const Color(0xFF16A34A)
+                : const Color(0xFF64748B)
+            ..strokeWidth = (tailL.scale * 0.010 * s).clamp(1.6, 3.4)
             ..strokeCap = StrokeCap.round,
         );
-        canvas.drawCircle(
-          arrowTip.screen,
-          2.6,
-          Paint()..color = const Color(0xFF0284C7),
-        );
+      }));
+    }
+
+    // Sleek flat forward heading chevron ahead of nose (clean CAD directional triangle)
+    final chevTip = _project(_droneToWorld(_Vec3(0, 0.255 * s, zDeck)));
+    final chevL = _project(_droneToWorld(_Vec3(-0.036 * s, 0.195 * s, zDeck)));
+    final chevR = _project(_droneToWorld(_Vec3(0.036 * s, 0.195 * s, zDeck)));
+    if (chevTip != null && chevL != null && chevR != null) {
+      drawables.add((chevTip.depth + 0.01, () {
+        final tri = Path()
+          ..moveTo(chevTip.screen.dx, chevTip.screen.dy)
+          ..lineTo(chevL.screen.dx, chevL.screen.dy)
+          ..lineTo(chevR.screen.dx, chevR.screen.dy)
+          ..close();
+        canvas.drawPath(tri, Paint()..color = const Color(0xCCEA580C));
       }));
     }
 
@@ -1639,85 +1945,162 @@ class _Drone3DArenaPainter extends CustomPainter {
     Canvas canvas,
     _Vec3 centerLocal,
     double radius,
-    double angle,
-    Color ringColor,
-  ) {
-    final path = Path();
-    var started = false;
-    const segs = 14;
-    for (var i = 0; i <= segs; i++) {
-      final a = (i / segs) * math.pi * 2;
-      final pt = _project(
-        _droneToWorld(
-          _Vec3(
-            centerLocal.x + math.cos(a) * radius,
-            centerLocal.y + math.sin(a) * radius,
-            centerLocal.z,
-          ),
-        ),
-      );
-      if (pt == null) continue;
-      if (!started) {
-        path.moveTo(pt.screen.dx, pt.screen.dy);
-        started = true;
-      } else {
-        path.lineTo(pt.screen.dx, pt.screen.dy);
-      }
-    }
-    if (started) {
-      path.close();
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = ringColor.withValues(
-            alpha: scene.airborne
-                ? 0.14
-                : scene.armed
-                ? 0.09
-                : 0.04,
-          ),
-      );
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = ringColor.withValues(
-            alpha: scene.airborne
-                ? 0.72
-                : scene.armed
-                ? 0.52
-                : 0.34,
-          )
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.15,
-      );
-    }
+    double angle, {
+    required bool isFront,
+    required double spinDir,
+  }) {
+    final pCenter = _project(_droneToWorld(centerLocal));
+    if (pCenter == null) return;
 
-    final bladeAngles = scene.airborne ? [angle, angle + 0.55] : [angle];
-    for (var b = 0; b < bladeAngles.length; b++) {
-      final a = bladeAngles[b];
-      final ca = math.cos(a) * radius * 0.92;
-      final sa = math.sin(a) * radius * 0.92;
-      final p1 = _project(
-        _droneToWorld(
-          _Vec3(centerLocal.x + ca, centerLocal.y + sa, centerLocal.z),
-        ),
-      );
-      final p2 = _project(
-        _droneToWorld(
-          _Vec3(centerLocal.x - ca, centerLocal.y - sa, centerLocal.z),
-        ),
-      );
-      if (p1 != null && p2 != null) {
-        canvas.drawLine(
-          p1.screen,
-          p2.screen,
+    // 1. Translucent swept motion-blur disc & trailing blur fans when spinning
+    if (scene.airborne || scene.armed) {
+      final discPath = Path();
+      var started = false;
+      const segs = 18;
+      for (var i = 0; i <= segs; i++) {
+        final a = (i / segs) * math.pi * 2;
+        final pt = _project(
+          _droneToWorld(
+            _Vec3(
+              centerLocal.x + math.cos(a) * radius,
+              centerLocal.y + math.sin(a) * radius,
+              centerLocal.z,
+            ),
+          ),
+        );
+        if (pt == null) continue;
+        if (!started) {
+          discPath.moveTo(pt.screen.dx, pt.screen.dy);
+          started = true;
+        } else {
+          discPath.lineTo(pt.screen.dx, pt.screen.dy);
+        }
+      }
+      if (started) {
+        discPath.close();
+        canvas.drawPath(
+          discPath,
           Paint()
-            ..color = const Color(0xFF1E293B).withValues(alpha: b == 0 ? 0.80 : 0.28)
-            ..strokeWidth = b == 0 ? 2.1 : 3.2
-            ..strokeCap = StrokeCap.round,
+            ..color = const Color(0xFF334155).withValues(
+              alpha: scene.airborne ? 0.11 : 0.05,
+            ),
+        );
+        canvas.drawPath(
+          discPath,
+          Paint()
+            ..color = const Color(0xFF64748B).withValues(
+              alpha: scene.airborne ? 0.34 : 0.18,
+            )
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.8,
         );
       }
+
+      // Two opposing swept motion-blur blade fans
+      if (scene.airborne) {
+        for (final base in [angle, angle + math.pi]) {
+          final fan = Path()..moveTo(pCenter.screen.dx, pCenter.screen.dy);
+          const fanSteps = 5;
+          const arcSpan = 0.62;
+          for (var i = 0; i <= fanSteps; i++) {
+            final a = base - spinDir * (i / fanSteps) * arcSpan;
+            final pt = _project(
+              _droneToWorld(
+                _Vec3(
+                  centerLocal.x + math.cos(a) * radius * 0.96,
+                  centerLocal.y + math.sin(a) * radius * 0.96,
+                  centerLocal.z,
+                ),
+              ),
+            );
+            if (pt != null) fan.lineTo(pt.screen.dx, pt.screen.dy);
+          }
+          fan.close();
+          canvas.drawPath(
+            fan,
+            Paint()..color = const Color(0xFF1E293B).withValues(alpha: 0.22),
+          );
+        }
+      }
     }
+
+    // 2. Sculpted 2-Blade Tapered Airfoil Propellers (crisp 3D polygon blades, not sticks!)
+    final bladeAlpha = scene.airborne ? 0.52 : 0.92;
+    for (final base in [angle, angle + math.pi]) {
+      final ca = math.cos(base);
+      final sa = math.sin(base);
+      final pa = -sa;
+      final pb = ca;
+      // 5-vertex cambered airfoil silhouette: hub -> leading mid -> tip -> trailing mid
+      final ptsLocal = [
+        _Vec3(
+          centerLocal.x + ca * radius * 0.08 + pa * radius * 0.07,
+          centerLocal.y + sa * radius * 0.08 + pb * radius * 0.07,
+          centerLocal.z,
+        ),
+        _Vec3(
+          centerLocal.x + ca * radius * 0.56 + pa * radius * 0.145,
+          centerLocal.y + sa * radius * 0.56 + pb * radius * 0.145,
+          centerLocal.z + 0.002,
+        ),
+        _Vec3(
+          centerLocal.x + ca * radius * 0.97 + pa * radius * 0.045,
+          centerLocal.y + sa * radius * 0.97 + pb * radius * 0.045,
+          centerLocal.z,
+        ),
+        _Vec3(
+          centerLocal.x + ca * radius * 0.97 - pa * radius * 0.045,
+          centerLocal.y + sa * radius * 0.97 - pb * radius * 0.045,
+          centerLocal.z,
+        ),
+        _Vec3(
+          centerLocal.x + ca * radius * 0.52 - pa * radius * 0.105,
+          centerLocal.y + sa * radius * 0.52 - pb * radius * 0.105,
+          centerLocal.z - 0.002,
+        ),
+        _Vec3(
+          centerLocal.x + ca * radius * 0.08 - pa * radius * 0.07,
+          centerLocal.y + sa * radius * 0.08 - pb * radius * 0.07,
+          centerLocal.z,
+        ),
+      ];
+      final proj = ptsLocal.map((v) => _project(_droneToWorld(v))).toList();
+      if (!proj.any((p) => p == null)) {
+        final blade = Path()..moveTo(proj[0]!.screen.dx, proj[0]!.screen.dy);
+        for (var i = 1; i < proj.length; i++) {
+          blade.lineTo(proj[i]!.screen.dx, proj[i]!.screen.dy);
+        }
+        blade.close();
+        canvas.drawPath(
+          blade,
+          Paint()..color = const Color(0xFF1E293B).withValues(alpha: bladeAlpha),
+        );
+        // Subtle safety tip stripe on front blades when stopped/idling
+        if (isFront && !scene.airborne) {
+          canvas.drawLine(
+            proj[2]!.screen,
+            proj[3]!.screen,
+            Paint()
+              ..color = const Color(0xFFEA580C)
+              ..strokeWidth = 1.6
+              ..strokeCap = StrokeCap.round,
+          );
+        }
+      }
+    }
+
+    // 3. Machined Silver Propeller Hub / Spinner Nut
+    final hubR = (pCenter.scale * 0.015).clamp(1.8, 3.8);
+    canvas.drawCircle(
+      pCenter.screen,
+      hubR,
+      Paint()..color = const Color(0xFF0F172A),
+    );
+    canvas.drawCircle(
+      pCenter.screen,
+      hubR * 0.68,
+      Paint()..color = const Color(0xFFE2E8F0),
+    );
   }
 
   void _draw3DCircle(
@@ -1763,7 +2146,7 @@ class _Drone3DArenaPainter extends CustomPainter {
   }
 
   void _drawAltitudeGauge(Canvas canvas, Size size) {
-    final x = size.width - 12.0;
+    final x = size.width - 11.0;
     const top = 34.0;
     final bottom = size.height - 30.0;
     if (bottom - top < 40) return;
@@ -1775,26 +2158,34 @@ class _Drone3DArenaPainter extends CustomPainter {
       Offset(x, top),
       Offset(x, bottom),
       Paint()
-        ..color = const Color(0xB37DD3FC)
-        ..strokeWidth = 2.0
+        ..color = const Color(0xFFCBD5E1)
+        ..strokeWidth = 1.8
         ..strokeCap = StrokeCap.round,
     );
+    // Ruler ticks at 0m, 1m, 2m, 3m
+    final tickPaint = Paint()
+      ..color = const Color(0xFF94A3B8)
+      ..strokeWidth = 1.0;
+    for (var i = 0; i <= 3; i++) {
+      final ty = bottom - (i / 3.0) * (bottom - top);
+      canvas.drawLine(Offset(x - 3.5, ty), Offset(x, ty), tickPaint);
+    }
     canvas.drawLine(
       Offset(x, markerY),
       Offset(x, bottom),
       Paint()
-        ..color = const Color(0xFF0EA5E9)
-        ..strokeWidth = 2.6
+        ..color = const Color(0xFF2563EB)
+        ..strokeWidth = 2.2
         ..strokeCap = StrokeCap.round,
     );
     canvas.drawCircle(
       Offset(x, markerY),
-      3.5,
-      Paint()..color = const Color(0xFF0284C7),
+      3.2,
+      Paint()..color = const Color(0xFF0F172A),
     );
     canvas.drawCircle(
       Offset(x, markerY),
-      1.5,
+      1.3,
       Paint()..color = Colors.white,
     );
   }
