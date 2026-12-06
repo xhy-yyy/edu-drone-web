@@ -111,6 +111,98 @@ const sensorBlockDefinitions = [
 export function createBlockly(reportFileError, download, pickFile, showStatus = () => {}) {
   let resizeObserver;
   let autoSaveTimer = null;
+  let dragCleanupListeners = null;
+
+  /**
+   * 调优 Blockly 12 拖动、长按与拆块体验：
+   * - 降低起拖死区（dragRadius: 3, flyoutDragRadius: 5），按下即走不发黏
+   * - 扩大拼合吸附（snapRadius: 36），同时缩小拆块回吸（connectingSnapRadius: 20, currentConnectionPreference: 3）
+   * - 支持 Shift / Alt / Ctrl / Cmd + 拖动单块抽离并自动缝合上下积木
+   * - 右键 / 长按菜单置顶「单独拆出此积木」与「从此处拆分为两段」一键拆分项
+   */
+  function _installDragAndSplitEnhancements() {
+    if (Blockly.config) {
+      Blockly.config.dragRadius = 3;
+      Blockly.config.flyoutDragRadius = 5;
+      Blockly.config.snapRadius = 36;
+      Blockly.config.connectingSnapRadius = 20;
+      Blockly.config.currentConnectionPreference = 3;
+    }
+
+    const dragProto = Blockly.dragging?.BlockDragStrategy?.prototype;
+    if (dragProto && !dragProto._eduHealPatched) {
+      dragProto._eduHealPatched = true;
+      dragProto.shouldHealStack = function (e) {
+        return Boolean(e && (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey));
+      };
+    }
+
+    const registry = Blockly.ContextMenuRegistry?.registry;
+    if (registry) {
+      const registerOrReplace = (item) => {
+        if (registry.getItem(item.id)) registry.unregister(item.id);
+        registry.register(item);
+      };
+
+      registerOrReplace({
+        id: 'edu_extract_single_block',
+        scopeType: Blockly.ContextMenuRegistry.ScopeType.BLOCK,
+        weight: -20,
+        displayText: () =>
+          locale.value === 'zh-CN'
+            ? '✂️ 单独拆出此积木（自动拼接上下）'
+            : '✂️ Extract single block (heal stack)',
+        preconditionFn: (scope) => {
+          const b = scope?.block;
+          if (!b || b.isInFlyout || !b.isMovable?.() || !b.isDeletable?.()) {
+            return 'hidden';
+          }
+          const hasParent = Boolean(b.getParent?.());
+          const hasNext = Boolean(b.getNextBlock?.());
+          return hasParent || hasNext ? 'enabled' : 'hidden';
+        },
+        callback: (scope) => {
+          const b = scope?.block;
+          if (!b) return;
+          Blockly.Events.setGroup(true);
+          try {
+            b.unplug(true);
+            b.moveBy(40, 14);
+            b.select?.();
+          } finally {
+            Blockly.Events.setGroup(false);
+          }
+        },
+      });
+
+      registerOrReplace({
+        id: 'edu_split_stack_here',
+        scopeType: Blockly.ContextMenuRegistry.ScopeType.BLOCK,
+        weight: -19,
+        displayText: () =>
+          locale.value === 'zh-CN'
+            ? '↕️ 从此处拆分为两段'
+            : '↕️ Split stack here',
+        preconditionFn: (scope) => {
+          const b = scope?.block;
+          if (!b || b.isInFlyout || !b.isMovable?.()) return 'hidden';
+          return b.getParent?.() ? 'enabled' : 'hidden';
+        },
+        callback: (scope) => {
+          const b = scope?.block;
+          if (!b) return;
+          Blockly.Events.setGroup(true);
+          try {
+            b.unplug(false);
+            b.moveBy(0, 34);
+            b.select?.();
+          } finally {
+            Blockly.Events.setGroup(false);
+          }
+        },
+      });
+    }
+  }
 
   /**
    * 注册所有自定义积木及其代码生成器
@@ -337,6 +429,7 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
    */
   const initBlockly = (blocklyDiv, media) => {
     installCustomDialogs();
+    _installDragAndSplitEnhancements();
     Blockly.setLocale(locale.value === 'zh-CN' ? ZhHans : En);
     _registerBlocksAndGenerators();
     const toolboxXml = _createToolboxXml();
@@ -355,7 +448,8 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
 
     blocklyWorkspace.value = Blockly.inject(blocklyDiv, {
       toolbox: toolboxXml,
-      grid: { spacing: 20, length: 3, colour: 'rgba(14, 165, 233, 0.16)', snap: true },
+      // 保留点阵视觉参考但关闭强制 20px 吸附跳格，拖动与拆块落点更顺滑
+      grid: { spacing: 20, length: 3, colour: 'rgba(14, 165, 233, 0.16)', snap: false },
       trashcan: true,
       move: { scrollbars: { horizontal: true, vertical: true }, drag: true, wheel: false },
       zoom: { controls: true, wheel: true, pinch: true, startScale, maxScale: 3, minScale: 0.3, scaleSpeed: 1.2 },
@@ -364,6 +458,28 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
     });
 
     _patchToolboxFocus(blocklyWorkspace.value);
+
+    // 防止触屏/WebView2 遇到 pointercancel 或窗口失焦时手势卡死在半空
+    const cancelStuckDrag = () => {
+      const ws = blocklyWorkspace.value;
+      if (ws?.isDragging?.()) {
+        try {
+          ws.cancelCurrentGesture?.();
+        } catch {}
+      }
+      document.body?.classList?.remove('edu-blockly-dragging');
+    };
+    const clearDraggingClass = () => {
+      document.body?.classList?.remove('edu-blockly-dragging');
+    };
+    window.addEventListener('pointercancel', cancelStuckDrag, true);
+    window.addEventListener('pointerup', clearDraggingClass, true);
+    window.addEventListener('blur', cancelStuckDrag);
+    dragCleanupListeners = () => {
+      window.removeEventListener('pointercancel', cancelStuckDrag, true);
+      window.removeEventListener('pointerup', clearDraggingClass, true);
+      window.removeEventListener('blur', cancelStuckDrag);
+    };
 
     resizeObserver = new ResizeObserver(() => {
       if (blocklyWorkspace.value) {
@@ -378,6 +494,8 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
    */
   const disposeBlockly = () => {
     clearTimeout(autoSaveTimer);
+    dragCleanupListeners?.();
+    dragCleanupListeners = null;
     resizeObserver?.disconnect();
     if (blocklyWorkspace.value) {
       blocklyWorkspace.value.dispose();

@@ -390,16 +390,36 @@ function mount(container, onEvent, platform = {}) {
 
   editor.initBlockly(container, new URL('media/', editorAsset).href);
   projects.restoreActiveProject();
+  let dirtyWhileDragging = false;
   editor.blocklyWorkspace.value.addChangeListener(event => {
+    const ws = editor.blocklyWorkspace.value;
+    if (event.type === 'drag') {
+      if (event.isStart) {
+        document.body?.classList?.add('edu-blockly-dragging');
+      } else {
+        document.body?.classList?.remove('edu-blockly-dragging');
+        if (dirtyWhileDragging) {
+          dirtyWhileDragging = false;
+          editor.scheduleAutoSave();
+          scheduleProjectSync();
+          update();
+        }
+      }
+      return;
+    }
     if (!event.isUiEvent) {
-      editor.scheduleAutoSave();
-      scheduleProjectSync();
-      update();
+      // 拖动积木过程中暂缓全画布序列化与跨桥通知，避免拆块瞬间掉帧卡顿
+      if (ws?.isDragging?.()) {
+        dirtyWhileDragging = true;
+      } else {
+        editor.scheduleAutoSave();
+        scheduleProjectSync();
+        update();
+      }
     }
     if (state.connectedDevice.value) {
       execution.handleBlockClick(event);
     } else if (event.type === 'click' && event.blockId) {
-      const ws = editor.blocklyWorkspace.value;
       const clicked = ws?.getBlockById?.(event.blockId);
       const top = clicked?.getRootBlock?.();
       if (top?.type === 'drone_when_clicked') {
