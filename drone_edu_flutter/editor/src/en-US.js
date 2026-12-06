@@ -140,6 +140,10 @@ export default {
     math: 'Math',
     variables: 'Variables',
     functions: 'Functions',
+    testing: 'Testing',
+    testingActions: '── Vision / Peripheral Actions (Beta) ──',
+    testingSettings: '── Vision / Station Settings (Beta) ──',
+    testingSensors: '── Vision / Pending Sensors (Beta) ──',
 
     // Messages
     confirmClear: 'Are you sure you want to clear all blocks?',

@@ -140,6 +140,10 @@ export default {
     math: '数学',
     variables: '变量',
     functions: '函数',
+    testing: '测试中',
+    testingActions: '── 视觉 / 外设动作（测试中）──',
+    testingSettings: '── 视觉 / 编程台设置与控制（测试中）──',
+    testingSensors: '── 视觉 / 待修固件传感器（测试中）──',
 
     // Messages
     confirmClear: '确定要清空所有积木吗？',

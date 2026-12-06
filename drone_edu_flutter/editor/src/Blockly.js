@@ -43,28 +43,28 @@ const droneBlockDefinitions = [
   { id: 'rotate_drone', nameKey: 'blockly.rotateDrone', category: '动作', color: '#9C27B0', inputs: [ { key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: 'clockwise', options: [{ value: 'clockwise', labelKey: 'blockly.clockwise' }, { value: 'counterclockwise', labelKey: 'blockly.counterclockwise' }] }, { key: 'ANGLE', labelKey: 'blockly.angle', type: 'number', value: 90 } ] },
   { id: 'land_drone', nameKey: 'blockly.landDrone', category: '动作', color: '#FF9800', inputs: [{ key: 'SPEED', labelKey: 'blockly.speed', type: 'number', value: 30 }] },
   { id: 'emergency_stop', nameKey: 'blockly.emergencyStop', category: '动作', color: '#F44336', inputs: [] },
-  // 进阶视觉 / 定点 / 巡线 / 校准 / 外设动作（成对功能相邻排列）
-  { id: 'fixed_point_current_tag_height', nameKey: 'blockly.fixedPointCurrentTagHeight', category: '动作', color: '#4CAF50', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100 }] },
-  { id: 'fixed_point_current_position_height', nameKey: 'blockly.fixedPointCurrentPositionHeight', category: '动作', color: '#4CAF50', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100.0 }] },
-  { id: 'line_following_flight', nameKey: 'blockly.lineFollowingFlight', category: '动作', color: '#4CAF50', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.front' }, { value: '02', labelKey: 'blockly.back' }, { value: '03', labelKey: 'blockly.left' }, { value: '04', labelKey: 'blockly.right' }] }] },
-  { id: 'stop_line_following', nameKey: 'blockly.stopLineFollowing', category: '动作', color: '#4CAF50', inputs: [] },
-  { id: 'take_photo_save_c_drive', nameKey: 'blockly.takePhotoSaveCDrive', category: '动作', color: '#4CAF50', inputs: [] },
-  { id: 'qr_code_calibration_offset', nameKey: 'blockly.qrCodeCalibrationOffset', category: '动作', color: '#4CAF50', inputs: [{ key: 'X_OFFSET', labelKey: 'blockly.xOffset', type: 'number', value: 0.0 }, { key: 'Y_OFFSET', labelKey: 'blockly.yOffset', type: 'number', value: 0.0 }] },
-  { id: 'distance_offset', nameKey: 'blockly.distanceOffset', category: '动作', color: '#4CAF50', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.frontBackDirection' }, { value: '02', labelKey: 'blockly.leftRightDirection' }] }, { key: 'OFFSET_TYPE', labelKey: 'blockly.offsetType', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.offsetLong' }, { value: '02', labelKey: 'blockly.offsetShort' }] }] },
-  { id: 'control_drone_servo', nameKey: 'blockly.controlDroneServo', category: '动作', color: '#4CAF50', inputs: [{ key: 'ANGLE', labelKey: 'blockly.angle', type: 'number', value: 90 }] },
-  { id: 'emit_infrared_data', nameKey: 'blockly.emitInfraredData', category: '动作', color: '#4CAF50', inputs: [{ key: 'BYTE1', labelKey: 'blockly.dataByte1', type: 'number', value: 0 }, { key: 'BYTE2', labelKey: 'blockly.dataByte2', type: 'number', value: 0 }, { key: 'BYTE3', labelKey: 'blockly.dataByte3', type: 'number', value: 0 }, { key: 'BYTE4', labelKey: 'blockly.dataByte4', type: 'number', value: 0 }] },
+  // 进阶视觉 / 定点 / 巡线 / 校准 / 外设动作（暂归入「测试中」分类，便于后续逐项联调）
+  { id: 'fixed_point_current_tag_height', nameKey: 'blockly.fixedPointCurrentTagHeight', category: '动作', testing: true, testingNoteZh: '测试中：需下视 OpenMV 识别标签，且固件超时已注释、无标签会持续悬停', testingNoteEn: 'Testing: requires OpenMV tag detection; firmware timeout is disabled', color: '#4CAF50', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100 }] },
+  { id: 'fixed_point_current_position_height', nameKey: 'blockly.fixedPointCurrentPositionHeight', category: '动作', testing: true, testingNoteZh: '测试中：固件限高判断变量有偏差且仅 ±15cm/s，待真机实测调整', testingNoteEn: 'Testing: firmware height check needs verification on hardware', color: '#4CAF50', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100.0 }] },
+  { id: 'line_following_flight', nameKey: 'blockly.lineFollowingFlight', category: '动作', testing: true, testingNoteZh: '测试中：固件循线误读 msg.params 而非 sdi_msg 且忽略方向参数，需 OpenMV 与固件修正', testingNoteEn: 'Testing: firmware line-following reads wrong msg buffer and ignores direction', color: '#4CAF50', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.front' }, { value: '02', labelKey: 'blockly.back' }, { value: '03', labelKey: 'blockly.left' }, { value: '04', labelKey: 'blockly.right' }] }] },
+  { id: 'stop_line_following', nameKey: 'blockly.stopLineFollowing', category: '动作', testing: true, testingNoteZh: '测试中：配套循线飞行使用，待循线功能联调后启用', testingNoteEn: 'Testing: companion block for line following', color: '#4CAF50', inputs: [] },
+  { id: 'take_photo_save_c_drive', nameKey: 'blockly.takePhotoSaveCDrive', category: '动作', testing: true, testingNoteZh: '测试中：需 OpenMV 摄像头回传 JPEG，无摄像头会阻塞串口约 8 秒后报错', testingNoteEn: 'Testing: requires OpenMV camera; blocks UART for 8s without camera', color: '#4CAF50', inputs: [] },
+  { id: 'qr_code_calibration_offset', nameKey: 'blockly.qrCodeCalibrationOffset', category: '动作', testing: true, testingNoteZh: '测试中：固件存在 float→uint64 越界强转，需 OpenMV 标定联调', testingNoteEn: 'Testing: firmware has float-to-uint64 cast issue; needs OpenMV calibration', color: '#4CAF50', inputs: [{ key: 'X_OFFSET', labelKey: 'blockly.xOffset', type: 'number', value: 0.0 }, { key: 'Y_OFFSET', labelKey: 'blockly.yOffset', type: 'number', value: 0.0 }] },
+  { id: 'distance_offset', nameKey: 'blockly.distanceOffset', category: '动作', testing: true, testingNoteZh: '测试中：仅用于 OpenMV 距离比例参数微调，固件存在 float→uint64 强转', testingNoteEn: 'Testing: OpenMV distance ratio trim with firmware cast issue', color: '#4CAF50', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.frontBackDirection' }, { value: '02', labelKey: 'blockly.leftRightDirection' }] }, { key: 'OFFSET_TYPE', labelKey: 'blockly.offsetType', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.offsetLong' }, { value: '02', labelKey: 'blockly.offsetShort' }] }] },
+  { id: 'control_drone_servo', nameKey: 'blockly.controlDroneServo', category: '动作', testing: true, testingNoteZh: '测试中：需外接红外/舵机扩展板（IRServo）实测', testingNoteEn: 'Testing: requires optional IR/Servo expansion board', color: '#4CAF50', inputs: [{ key: 'ANGLE', labelKey: 'blockly.angle', type: 'number', value: 90 }] },
+  { id: 'emit_infrared_data', nameKey: 'blockly.emitInfraredData', category: '动作', testing: true, testingNoteZh: '测试中：需外接红外发射扩展板（IRServo）实测', testingNoteEn: 'Testing: requires optional IR emitter expansion board', color: '#4CAF50', inputs: [{ key: 'BYTE1', labelKey: 'blockly.dataByte1', type: 'number', value: 0 }, { key: 'BYTE2', labelKey: 'blockly.dataByte2', type: 'number', value: 0 }, { key: 'BYTE3', labelKey: 'blockly.dataByte3', type: 'number', value: 0 }, { key: 'BYTE4', labelKey: 'blockly.dataByte4', type: 'number', value: 0 }] },
   // 控制类
   { id: 'wait', nameKey: 'blockly.wait', category: '控制', color: '#607D8B', inputs: [{ key: 'DURATION', labelKey: 'blockly.duration', type: 'number', value: 1 }] },
-  { id: 'data_response_acknowledgment', nameKey: 'blockly.dataResponseAcknowledgment', category: '控制', color: '#607D8B', inputs: [] },
-  { id: 'drone_qr_code_calibration', nameKey: 'blockly.droneQrCodeCalibration', category: '控制', color: '#607D8B', inputs: [] },
+  { id: 'data_response_acknowledgment', nameKey: 'blockly.dataResponseAcknowledgment', category: '控制', testing: true, testingNoteZh: '测试中：底层与自动 0x71 心跳重复且不等待确认，待后续精简或改造', testingNoteEn: 'Testing: duplicate manual 0x71 heartbeat without ACK wait', color: '#607D8B', inputs: [] },
+  { id: 'drone_qr_code_calibration', nameKey: 'blockly.droneQrCodeCalibration', category: '控制', testing: true, testingNoteZh: '测试中：固件写死仅识别 4 号 AprilTag，无 4 号标签会一直等待不返回', testingNoteEn: 'Testing: firmware requires AprilTag ID #4 and otherwise hangs', color: '#607D8B', inputs: [] },
   // 设置类
   { id: 'set_flight_speed', nameKey: 'blockly.setFlightSpeed', category: '设置', color: '#E91E63', inputs: [{ key: 'SPEED', labelKey: 'blockly.speedRange', type: 'number', value: 50 }] },
   { id: 'set_aircraft_light_rgb', nameKey: 'blockly.setAircraftLightRgb', category: '设置', color: '#E91E63', inputs: [{ key: 'R', labelKey: 'blockly.rValue', type: 'number', value: 255 }, { key: 'G', labelKey: 'blockly.gValue', type: 'number', value: 255 }, { key: 'B', labelKey: 'blockly.bValue', type: 'number', value: 255 }] },
-  { id: 'switch_open_mv_mode', nameKey: 'blockly.switchOpenMvMode', category: '设置', color: '#E91E63', inputs: [{ key: 'MODE', labelKey: 'blockly.mode', type: 'select', value: '04', options: [{ value: '04', labelKey: 'blockly.normal' }, { value: '01', labelKey: 'blockly.qrCode' }, { value: '02', labelKey: 'blockly.colorPositioning' }, { value: '03', labelKey: 'blockly.lineFollowing' }, { value: '05', labelKey: 'blockly.specialMarker' }, { value: '06', labelKey: 'blockly.colorRecognition' }] }] },
-  { id: 'switch_prev_open_mv_mode', nameKey: 'blockly.switchPrevOpenMvMode', category: '设置', color: '#E91E63', inputs: [{ key: 'MODE', labelKey: 'blockly.mode', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.qrCode' }, { value: '02', labelKey: 'blockly.colorDetection' }] }] },
-  { id: 'set_programming_station_tag', nameKey: 'blockly.setProgrammingStationTag', category: '设置', color: '#E91E63', inputs: [] },
-  { id: 'set_programming_station_takeoff_height', nameKey: 'blockly.setProgrammingStationTakeoffHeight', category: '设置', color: '#E91E63', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100 }] },
-  { id: 'set_line_following_lab_threshold', nameKey: 'blockly.setLineFollowingLabThreshold', category: '设置', color: '#E91E63', inputs: [] }
+  { id: 'switch_open_mv_mode', nameKey: 'blockly.switchOpenMvMode', category: '设置', testing: true, testingNoteZh: '测试中：需 OpenMV 模块，且固件仅响应 01/03/06（常规/颜色定位/特殊标志未实现）', testingNoteEn: 'Testing: requires OpenMV; firmware only handles modes 01/03/06', color: '#E91E63', inputs: [{ key: 'MODE', labelKey: 'blockly.mode', type: 'select', value: '04', options: [{ value: '04', labelKey: 'blockly.normal' }, { value: '01', labelKey: 'blockly.qrCode' }, { value: '02', labelKey: 'blockly.colorPositioning' }, { value: '03', labelKey: 'blockly.lineFollowing' }, { value: '05', labelKey: 'blockly.specialMarker' }, { value: '06', labelKey: 'blockly.colorRecognition' }] }] },
+  { id: 'switch_prev_open_mv_mode', nameKey: 'blockly.switchPrevOpenMvMode', category: '设置', testing: true, testingNoteZh: '测试中：需前视副 OpenMV 摄像头模块实测', testingNoteEn: 'Testing: requires front sub-OpenMV module', color: '#E91E63', inputs: [{ key: 'MODE', labelKey: 'blockly.mode', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.qrCode' }, { value: '02', labelKey: 'blockly.colorDetection' }] }] },
+  { id: 'set_programming_station_tag', nameKey: 'blockly.setProgrammingStationTag', category: '设置', testing: true, testingNoteZh: '测试中：积木缺少标签 ID 输入参数，当前固定发送 0', testingNoteEn: 'Testing: missing tag ID input parameter (always sends 0)', color: '#E91E63', inputs: [] },
+  { id: 'set_programming_station_takeoff_height', nameKey: 'blockly.setProgrammingStationTakeoffHeight', category: '设置', testing: true, testingNoteZh: '测试中：仅影响离线无屏编程台参数，不影响蓝牙起飞积木', testingNoteEn: 'Testing: only affects offline programming station, not BLE take_off', color: '#E91E63', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100 }] },
+  { id: 'set_line_following_lab_threshold', nameKey: 'blockly.setLineFollowingLabThreshold', category: '设置', testing: true, testingNoteZh: '测试中：积木缺少 6 路 LAB 阈值参数，当前发送全 0 会清空阈值', testingNoteEn: 'Testing: missing 6 LAB threshold inputs (currently sends all zeros)', color: '#E91E63', inputs: [] }
 ];
 
 const keyInputOptions = [
@@ -99,12 +99,12 @@ const sensorBlockDefinitions = [
   { id: 'sensor_accel_x', nameKey: 'blockly.sensorAccelX', category: '传感器', color: '#5BC2E7', output: 'Number' },
   { id: 'sensor_accel_y', nameKey: 'blockly.sensorAccelY', category: '传感器', color: '#5BC2E7', output: 'Number' },
   { id: 'sensor_accel_z', nameKey: 'blockly.sensorAccelZ', category: '传感器', color: '#5BC2E7', output: 'Number' },
-  { id: 'sensor_gyro_x', nameKey: 'blockly.sensorGyroX', category: '传感器', color: '#5BC2E7', output: 'Number' },
-  { id: 'sensor_gyro_y', nameKey: 'blockly.sensorGyroY', category: '传感器', color: '#5BC2E7', output: 'Number' },
-  { id: 'sensor_gyro_z', nameKey: 'blockly.sensorGyroZ', category: '传感器', color: '#5BC2E7', output: 'Number' },
-  { id: 'sensor_offset_x', nameKey: 'blockly.sensorOffsetX', category: '传感器', color: '#5BC2E7', output: 'Number' },
-  { id: 'sensor_offset_y', nameKey: 'blockly.sensorOffsetY', category: '传感器', color: '#5BC2E7', output: 'Number' },
-  { id: 'sensor_qr_code_id', nameKey: 'blockly.sensorQrCodeId', category: '传感器', color: '#5BC2E7', output: 'Number' }
+  { id: 'sensor_gyro_x', nameKey: 'blockly.sensorGyroX', category: '传感器', testing: true, testingNoteZh: '测试中：固件 pzstudio_unpack.cpp:151 误调 GetAccelerometer 读取陀螺仪通道', testingNoteEn: 'Testing: firmware calls GetAccelerometer instead of GetGyroscope', color: '#5BC2E7', output: 'Number' },
+  { id: 'sensor_gyro_y', nameKey: 'blockly.sensorGyroY', category: '传感器', testing: true, testingNoteZh: '测试中：固件 pzstudio_unpack.cpp:151 误调 GetAccelerometer 读取陀螺仪通道', testingNoteEn: 'Testing: firmware calls GetAccelerometer instead of GetGyroscope', color: '#5BC2E7', output: 'Number' },
+  { id: 'sensor_gyro_z', nameKey: 'blockly.sensorGyroZ', category: '传感器', testing: true, testingNoteZh: '测试中：固件 pzstudio_unpack.cpp:151 误调 GetAccelerometer 读取陀螺仪通道', testingNoteEn: 'Testing: firmware calls GetAccelerometer instead of GetGyroscope', color: '#5BC2E7', output: 'Number' },
+  { id: 'sensor_offset_x', nameKey: 'blockly.sensorOffsetX', category: '传感器', testing: true, testingNoteZh: '测试中：需 OpenMV 校准，返回静态校准参数而非实时视觉偏差', testingNoteEn: 'Testing: static OpenMV calibration parameter', color: '#5BC2E7', output: 'Number' },
+  { id: 'sensor_offset_y', nameKey: 'blockly.sensorOffsetY', category: '传感器', testing: true, testingNoteZh: '测试中：需 OpenMV 校准，返回静态校准参数而非实时视觉偏差', testingNoteEn: 'Testing: static OpenMV calibration parameter', color: '#5BC2E7', output: 'Number' },
+  { id: 'sensor_qr_code_id', nameKey: 'blockly.sensorQrCodeId', category: '传感器', testing: true, testingNoteZh: '测试中：需下视 OpenMV 视觉模块，无模块固定返回 -1', testingNoteEn: 'Testing: requires OpenMV camera (returns -1 without it)', color: '#5BC2E7', output: 'Number' }
 ];
 
 // --- 导出的组合式函数 ---
@@ -127,7 +127,10 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
         init: function() {
           this.setColour(b.color);
           const blockName = b.nameKey ? t(b.nameKey) : b.name;
-          this.setTooltip(blockName);
+          const testingHint = b.testing
+            ? (locale.value === 'zh-CN' ? b.testingNoteZh : b.testingNoteEn)
+            : '';
+          this.setTooltip(testingHint ? `${blockName}\n${testingHint}` : blockName);
           this.setHelpUrl('');
 
           if (b.output) {
@@ -243,16 +246,16 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
           </category>
           <sep></sep>
           <category name="${t('blockly.droneActions')}" colour="#4CAF50">
-            ${droneBlockDefinitions.filter(b => b.category === '动作').map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
+            ${droneBlockDefinitions.filter(b => b.category === '动作' && !b.testing).map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
           </category>
           <category name="${t('blockly.droneSettings')}" colour="#E91E63">
-            ${droneBlockDefinitions.filter(b => b.category === '设置').map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
+            ${droneBlockDefinitions.filter(b => b.category === '设置' && !b.testing).map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
           </category>
           <category name="${t('blockly.control')}" colour="#607D8B">
-            ${droneBlockDefinitions.filter(b => b.category === '控制').map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
+            ${droneBlockDefinitions.filter(b => b.category === '控制' && !b.testing).map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
           </category>
           <category name="${t('blockly.sensors')}" colour="#5BC2E7">
-            ${sensorBlockDefinitions.map(b => `<block type="drone_${b.id}"></block>`).join('')}
+            ${sensorBlockDefinitions.filter(b => !b.testing).map(b => `<block type="drone_${b.id}"></block>`).join('')}
           </category>
           <sep></sep>
           <category name="${t('blockly.logic')}" colour="#FF6B35"> <block type="controls_if"></block> <block type="logic_compare"></block> <block type="logic_operation"></block> <block type="logic_negate"></block> <block type="logic_boolean"></block> </category>
@@ -260,6 +263,15 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
           <category name="${t('blockly.math')}" colour="#FFD93D"> <block type="math_number"><field name="NUM">123</field></block> <block type="math_arithmetic"></block> <block type="math_single"></block> <block type="math_trig"></block> <block type="math_constant"></block> <block type="math_random_int"><value name="FROM"><shadow type="math_number"><field name="NUM">1</field></shadow></value><value name="TO"><shadow type="math_number"><field name="NUM">100</field></shadow></value></block> </category>
           <category name="${t('blockly.variables')}" colour="#A8E6CF" custom="VARIABLE"></category>
           <category name="${t('blockly.functions')}" colour="#B4A7D6" custom="PROCEDURE"></category>
+          <sep></sep>
+          <category name="${t('blockly.testing')}" colour="#D97706">
+            <label text="${t('blockly.testingActions')}"></label>
+            ${droneBlockDefinitions.filter(b => b.category === '动作' && b.testing).map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
+            <label text="${t('blockly.testingSettings')}"></label>
+            ${droneBlockDefinitions.filter(b => (b.category === '设置' || b.category === '控制') && b.testing).map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
+            <label text="${t('blockly.testingSensors')}"></label>
+            ${sensorBlockDefinitions.filter(b => b.testing).map(b => `<block type="drone_${b.id}"></block>`).join('')}
+          </category>
         </xml>
       `;
   }

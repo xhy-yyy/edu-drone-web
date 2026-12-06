@@ -321,10 +321,18 @@ export async function controlDroneServo(angle) {
 
 // 修复：发射红外数据指令 - 4字节数据在字节3-6位置
 export async function emitInfraredData(byte1, byte2, byte3, byte4) {
+  const toByte = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? (Math.round(n) & 0xFF) : 0;
+  };
+  const b1 = toByte(byte1);
+  const b2 = toByte(byte2);
+  const b3 = toByte(byte3);
+  const b4 = toByte(byte4);
   const data = new Uint8Array(16);
-  data.set([0xAA, 0xFA, 0xF9, parseInt(byte1) & 0xFF, parseInt(byte2) & 0xFF, parseInt(byte3) & 0xFF, parseInt(byte4) & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data.set([0xAA, 0xFA, 0xF9, b1, b2, b3, b4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `发射红外数据 - 数据: ${byte1},${byte2},${byte3},${byte4}`);
+  return sendBluetoothData(data, `发射红外数据 - 数据: ${b1},${b2},${b3},${b4}`);
 }
 
 // 适配飞控 pzstudio_unpack.cpp:616-619 — 定点当前位置高度大端序float在字节3-6位置
