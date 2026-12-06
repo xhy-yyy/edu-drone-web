@@ -395,3 +395,64 @@ export async function requestSensorData() {
   data[15] = calculateChecksum(data);
   return sendBluetoothData(data, '请求传感器数据');
 }
+
+// 实验固件蓝牙安全扩展 0xE1：查询锁状态（resetSession=true 表示新连接握手）
+export async function bleAuthQuery(resetSession = true) {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xE1, 0x01, resetSession ? 0x01 : 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '查询设备密码状态(0xE1)');
+}
+
+// 实验固件蓝牙安全扩展 0xE1：提交 4-6 位数字密码解锁会话
+export async function bleAuthUnlock(pin) {
+  const clean = String(pin ?? '').trim();
+  if (!/^\d{4,6}$/.test(clean)) {
+    throw new Error('密码必须为 4-6 位数字');
+  }
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xE1, 0x02, clean.length, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  for (let i = 0; i < clean.length; i++) {
+    data[5 + i] = clean.charCodeAt(i);
+  }
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '提交设备连接密码(0xE1)');
+}
+
+// 实验固件蓝牙安全扩展 0xE1：设置/修改/清除密码（pin='' 为清除）
+export async function bleAuthSetPin(pin = '') {
+  const clean = String(pin ?? '').trim();
+  if (clean.length > 0 && !/^\d{4,6}$/.test(clean)) {
+    throw new Error('密码必须为 4-6 位数字');
+  }
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xE1, 0x03, clean.length, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  for (let i = 0; i < clean.length; i++) {
+    data[5 + i] = clean.charCodeAt(i);
+  }
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, clean.length > 0 ? '设置/修改设备密码(0xE1)' : '清除设备密码(0xE1)');
+}
+
+// 实验固件蓝牙安全扩展 0xE1：断开前注销会话，立即重新上锁
+export async function bleAuthLogout() {
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xE1, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '锁定当前蓝牙会话(0xE1)');
+}
+
+// 实验固件蓝牙改名扩展 0xE2：设置自定义广播名 PZ-<suffix>（空串恢复出厂名）
+export async function bleRenameDevice(suffix = '') {
+  const clean = String(suffix ?? '').trim();
+  if (clean.length > 0 && !/^[A-Za-z0-9_-]{1,11}$/.test(clean)) {
+    throw new Error('蓝牙广播名后缀仅支持 1-11 位字母、数字、- 或 _');
+  }
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0xE2, clean.length, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  for (let i = 0; i < clean.length; i++) {
+    data[4 + i] = clean.charCodeAt(i);
+  }
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, clean.length > 0 ? `修改飞机蓝牙名 PZ-${clean} (0xE2)` : '恢复出厂蓝牙名(0xE2)');
+}

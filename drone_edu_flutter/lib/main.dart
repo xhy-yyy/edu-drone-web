@@ -102,6 +102,8 @@ class WorkspacePage extends StatefulWidget {
 class _WorkspacePageState extends State<WorkspacePage> {
   final controller = WorkspaceController();
   bool showBluetooth = false;
+  bool _authDialogOpen = false;
+  void Function(DeviceSecurityResult result)? _securityResultListener;
   bool showCompactPanel = true;
   int _editorReloadKey = 0;
   double? _customSidePanelWidth;
@@ -127,6 +129,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
     controller.onAlert = _showToast;
     controller.onPreflightResult = _handlePreflightResult;
     controller.onPhotoReceived = _showPhotoPreviewDialog;
+    controller.onAuthRequired = _showDeviceAuthDialog;
+    controller.onSecurityResult = _handleDeviceSecurityResult;
     if (!kIsWeb) {
       HardwareKeyboard.instance.addHandler(_onWorkspaceKey);
     }
@@ -260,6 +264,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
     }
     _rotateHintTimer?.cancel();
     _orientationSub?.cancel();
+    controller.onSecurityResult = null;
+    controller.onAuthRequired = null;
     controller.onPhotoReceived = null;
     controller.onPreflightResult = null;
     controller.onAlert = null;
@@ -267,6 +273,757 @@ class _WorkspacePageState extends State<WorkspacePage> {
     controller.removeListener(_update);
     controller.dispose();
     super.dispose();
+  }
+
+  void _handleDeviceSecurityResult(DeviceSecurityResult result) {
+    final listener = _securityResultListener;
+    if (listener != null) {
+      listener(result);
+      return;
+    }
+    if (result.message.isNotEmpty) {
+      _showToast(result.message, result.ok ? 'info' : 'error');
+    }
+  }
+
+  Future<void> _showDeviceAuthDialog(DeviceAuthPrompt prompt) async {
+    if (!mounted || _authDialogOpen) return;
+    _authDialogOpen = true;
+    final pinCtrl = TextEditingController();
+    var submitting = false;
+    String? errorMsg;
+    var unlocked = false;
+    try {
+      await _showOverlayDialog<void>(
+        barrierDismissible: false,
+        builder: (dialogCtx) {
+          return StatefulBuilder(
+            builder: (context, setModalState) {
+              _securityResultListener = (res) {
+                if (res.action != 'unlock') return;
+                if (!context.mounted) return;
+                if (res.ok) {
+                  unlocked = true;
+                  _securityResultListener = null;
+                  Navigator.of(dialogCtx).pop();
+                } else {
+                  setModalState(() {
+                    submitting = false;
+                    errorMsg = res.message.isNotEmpty
+                        ? res.message
+                        : text('密码错误，请重新输入', 'Incorrect PIN. Try again.');
+                  });
+                }
+              };
+
+              void submit() {
+                final val = pinCtrl.text.trim();
+                if (!RegExp(r'^\d{4,6}$').hasMatch(val)) {
+                  setModalState(() {
+                    errorMsg = text(
+                      '请输入 4–6 位数字密码',
+                      'Enter a 4–6 digit numeric PIN',
+                    );
+                  });
+                  return;
+                }
+                setModalState(() {
+                  submitting = true;
+                  errorMsg = null;
+                });
+                controller.unlockDevice(val);
+              }
+
+              final size = MediaQuery.sizeOf(context);
+              final tight = size.height < 500 || size.width < 520;
+              final modalW = (size.width * (tight ? 0.88 : 0.44))
+                  .clamp(290.0, 410.0);
+
+              return Dialog(
+                backgroundColor: const Color(0xFFF8FCFF),
+                insetPadding: EdgeInsets.all(tight ? 10 : 24),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: modalW),
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(tight ? 14 : 20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEF3C7),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(
+                                Icons.lock_rounded,
+                                size: 20,
+                                color: Color(0xFFD97706),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    text('输入设备连接密码', 'Enter Device PIN'),
+                                    style: const TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF0F2942),
+                                    ),
+                                  ),
+                                  Text(
+                                    prompt.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          prompt.reason == 'changed'
+                              ? text(
+                                  '该飞机的连接密码已被修改，请输入新密码继续控制：',
+                                  'This drone PIN was changed. Enter the new PIN:',
+                                )
+                              : text(
+                                  '该飞机已开启防蹭连保护，请输入 4–6 位数字密码（验证通过后本机将自动记住）：',
+                                  'This drone is password-protected. Enter the 4–6 digit PIN:',
+                                ),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: Color(0xFF334155),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: pinCtrl,
+                          autofocus: true,
+                          obscureText: true,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          enabled: !submitting,
+                          onSubmitted: (_) => submit(),
+                          decoration: InputDecoration(
+                            counterText: '',
+                            hintText: text('输入 4–6 位数字密码', '4–6 digit PIN'),
+                            prefixIcon: const Icon(Icons.key_rounded, size: 18),
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: Color(0xFFBAE6FD),
+                              ),
+                            ),
+                            errorText: errorMsg,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton(
+                              onPressed: submitting
+                                  ? null
+                                  : () => Navigator.of(dialogCtx).pop(),
+                              child: Text(
+                                text('取消并断开', 'Cancel & Disconnect'),
+                                style: const TextStyle(color: Color(0xFF64748B)),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF0284C7),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: submitting ? null : submit,
+                              icon: submitting
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.lock_open_rounded, size: 16),
+                              label: Text(text('验证解锁', 'Unlock')),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+      if (!unlocked && controller.connected != null && controller.deviceSecurity.locked) {
+        controller.invoke('disconnect', prompt.deviceId);
+      }
+    } finally {
+      _securityResultListener = null;
+      _authDialogOpen = false;
+      pinCtrl.dispose();
+    }
+  }
+
+  Future<void> _showDeviceSettingsDialog() async {
+    if (!mounted || controller.connected == null) return;
+    final sec = controller.deviceSecurity;
+    final rawName = sec.rawName ?? controller.connected!;
+    final initialSuffix = rawName.startsWith('PZ-') ? rawName.substring(3) : rawName;
+    final aliasCtrl = TextEditingController(text: sec.alias ?? '');
+    final bleSuffixCtrl = TextEditingController(
+      text: initialSuffix.length <= 11 ? initialSuffix : '',
+    );
+    final pinCtrl = TextEditingController();
+    final pinConfirmCtrl = TextEditingController();
+    var working = false;
+    String? feedbackMsg;
+    var feedbackError = false;
+
+    try {
+      await _showOverlayDialog<void>(
+        builder: (dialogCtx) {
+          return StatefulBuilder(
+            builder: (context, setModalState) {
+              final curSec = controller.deviceSecurity;
+              _securityResultListener = (res) {
+                if (!context.mounted) return;
+                setModalState(() {
+                  working = false;
+                  feedbackMsg = res.message;
+                  feedbackError = !res.ok;
+                  if (res.ok && res.action == 'setPin') {
+                    pinCtrl.clear();
+                    pinConfirmCtrl.clear();
+                  }
+                });
+                if (res.ok && res.willDisconnect) {
+                  _securityResultListener = null;
+                  Navigator.of(dialogCtx).pop();
+                  _showToast(res.message, 'info');
+                }
+              };
+
+              final size = MediaQuery.sizeOf(context);
+              final tight = size.height < 500 || size.width < 520;
+              final modalW = (size.width * (tight ? 0.92 : 0.52))
+                  .clamp(310.0, 490.0);
+              final modalMaxH = (size.height * (tight ? 0.90 : 0.82))
+                  .clamp(260.0, 620.0);
+
+              void saveLocalAlias() {
+                setModalState(() {
+                  working = true;
+                  feedbackMsg = null;
+                });
+                controller.renameDevice(
+                  localAlias: aliasCtrl.text.trim(),
+                  updateBroadcast: false,
+                );
+              }
+
+              void saveBroadcastName({bool restoreDefault = false}) {
+                final suffix = restoreDefault ? '' : bleSuffixCtrl.text.trim();
+                if (!restoreDefault &&
+                    !RegExp(r'^[A-Za-z0-9_-]{1,11}$').hasMatch(suffix)) {
+                  setModalState(() {
+                    feedbackError = true;
+                    feedbackMsg = text(
+                      '蓝牙广播名后缀仅支持 1–11 位英文字母、数字、- 或 _',
+                      'BLE name suffix must be 1–11 ASCII letters, digits, - or _',
+                    );
+                  });
+                  return;
+                }
+                setModalState(() {
+                  working = true;
+                  feedbackMsg = null;
+                });
+                controller.renameDevice(
+                  localAlias: aliasCtrl.text.trim(),
+                  bleSuffix: suffix,
+                  updateBroadcast: true,
+                );
+              }
+
+              void savePin({bool clear = false}) {
+                if (!clear) {
+                  final p1 = pinCtrl.text.trim();
+                  final p2 = pinConfirmCtrl.text.trim();
+                  if (!RegExp(r'^\d{4,6}$').hasMatch(p1)) {
+                    setModalState(() {
+                      feedbackError = true;
+                      feedbackMsg = text(
+                        '密码必须为 4–6 位数字',
+                        'PIN must be 4–6 digits',
+                      );
+                    });
+                    return;
+                  }
+                  if (p1 != p2) {
+                    setModalState(() {
+                      feedbackError = true;
+                      feedbackMsg = text(
+                        '两次输入的密码不一致',
+                        'PIN confirmation does not match',
+                      );
+                    });
+                    return;
+                  }
+                  setModalState(() {
+                    working = true;
+                    feedbackMsg = null;
+                  });
+                  controller.setDevicePin(p1);
+                } else {
+                  setModalState(() {
+                    working = true;
+                    feedbackMsg = null;
+                  });
+                  controller.setDevicePin('');
+                }
+              }
+
+              return Dialog(
+                backgroundColor: const Color(0xFFF8FCFF),
+                insetPadding: EdgeInsets.all(tight ? 10 : 20),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: modalW,
+                    maxHeight: modalMaxH,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          tight ? 14 : 18,
+                          tight ? 12 : 16,
+                          tight ? 10 : 12,
+                          8,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE0F2FE),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                Icons.shield_outlined,
+                                size: 19,
+                                color: Color(0xFF0284C7),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    text('设备密码与改名', 'Device Security & Name'),
+                                    style: const TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF0F2942),
+                                    ),
+                                  ),
+                                  Text(
+                                    rawName,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: working
+                                  ? null
+                                  : () => Navigator.of(dialogCtx).pop(),
+                              icon: const Icon(Icons.close_rounded, size: 20),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1, color: Color(0xFFE0F2FE)),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.all(tight ? 12 : 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (feedbackMsg != null)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: feedbackError
+                                        ? const Color(0xFFFEF2F2)
+                                        : const Color(0xFFECFDF5),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: feedbackError
+                                          ? const Color(0xFFFCA5A5)
+                                          : const Color(0xFF6EE7B7),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    feedbackMsg!,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: feedbackError
+                                          ? const Color(0xFFDC2626)
+                                          : const Color(0xFF047857),
+                                    ),
+                                  ),
+                                ),
+                              // Section 1: Device Name
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE0F2FE),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(
+                                      text('1. 自定义设备名称', '1. Custom Device Name'),
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF0F2942),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextField(
+                                      controller: aliasCtrl,
+                                      maxLength: 20,
+                                      enabled: !working,
+                                      decoration: InputDecoration(
+                                        isDense: true,
+                                        counterText: '',
+                                        labelText: text(
+                                          '本机备注名（支持中文，如：1号教学机）',
+                                          'Local nickname (e.g. Drone #1)',
+                                        ),
+                                        suffixIcon: TextButton(
+                                          onPressed:
+                                              working ? null : saveLocalAlias,
+                                          child: Text(text('保存', 'Save')),
+                                        ),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    TextField(
+                                      controller: bleSuffixCtrl,
+                                      maxLength: 11,
+                                      enabled: !working && curSec.supported,
+                                      decoration: InputDecoration(
+                                        isDense: true,
+                                        counterText: '',
+                                        prefixText: 'PZ-',
+                                        prefixStyle: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF0284C7),
+                                        ),
+                                        labelText: text(
+                                          '飞机蓝牙广播名（所有设备搜到都生效，1–11位英文/数字）',
+                                          'Drone BLE Broadcast Name (1–11 ASCII)',
+                                        ),
+                                        hintText: 'MyDrone01',
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    if (!curSec.supported)
+                                      Text(
+                                        text(
+                                          '当前为原厂固件，仅支持修改本机备注名；刷入实验固件即可修改飞机永久蓝牙广播名与密码。',
+                                          'Stock firmware detected: local alias works now; flash experimental firmware for on-drone BLE rename & PIN.',
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      )
+                                    else
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          FilledButton.tonalIcon(
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor:
+                                                  const Color(0xFFE0F2FE),
+                                              foregroundColor:
+                                                  const Color(0xFF0369A1),
+                                            ),
+                                            onPressed: working
+                                                ? null
+                                                : () => saveBroadcastName(),
+                                            icon: const Icon(
+                                              Icons.edit_rounded,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              text(
+                                                '写入飞机蓝牙名',
+                                                'Write BLE Name',
+                                              ),
+                                            ),
+                                          ),
+                                          OutlinedButton(
+                                            onPressed: working
+                                                ? null
+                                                : () => saveBroadcastName(
+                                                    restoreDefault: true,
+                                                  ),
+                                            child: Text(
+                                              text(
+                                                '恢复出厂名',
+                                                'Restore Default',
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              // Section 2: Anti-Hijack Password
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: curSec.pinSet
+                                        ? const Color(0xFF6EE7B7)
+                                        : const Color(0xFFE0F2FE),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            text(
+                                              '2. 防蹭连访问密码（4–6 位数字）',
+                                              '2. Connection Password (4–6 digits)',
+                                            ),
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF0F2942),
+                                            ),
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: curSec.pinSet
+                                                ? const Color(0xFFECFDF5)
+                                                : const Color(0xFFF1F5F9),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            curSec.pinSet
+                                                ? text('已加密', 'Protected')
+                                                : text('未设密码', 'Open'),
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: curSec.pinSet
+                                                  ? const Color(0xFF047857)
+                                                  : const Color(0xFF64748B),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: TextField(
+                                            controller: pinCtrl,
+                                            obscureText: true,
+                                            keyboardType: TextInputType.number,
+                                            maxLength: 6,
+                                            enabled:
+                                                !working && curSec.supported,
+                                            decoration: InputDecoration(
+                                              isDense: true,
+                                              counterText: '',
+                                              labelText: text(
+                                                curSec.pinSet
+                                                    ? '新密码（4–6位）'
+                                                    : '设置密码（4–6位）',
+                                                'New PIN (4–6)',
+                                              ),
+                                              border: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: pinConfirmCtrl,
+                                            obscureText: true,
+                                            keyboardType: TextInputType.number,
+                                            maxLength: 6,
+                                            enabled:
+                                                !working && curSec.supported,
+                                            decoration: InputDecoration(
+                                              isDense: true,
+                                              counterText: '',
+                                              labelText: text(
+                                                '确认密码',
+                                                'Confirm PIN',
+                                              ),
+                                              border: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        FilledButton.icon(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor:
+                                                const Color(0xFF0284C7),
+                                          ),
+                                          onPressed:
+                                              working || !curSec.supported
+                                              ? null
+                                              : () => savePin(),
+                                          icon: const Icon(
+                                            Icons.lock_outline_rounded,
+                                            size: 16,
+                                          ),
+                                          label: Text(
+                                            curSec.pinSet
+                                                ? text('修改密码', 'Update PIN')
+                                                : text('开启密码保护', 'Enable PIN'),
+                                          ),
+                                        ),
+                                        if (curSec.pinSet && curSec.supported)
+                                          OutlinedButton.icon(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor:
+                                                  const Color(0xFFDC2626),
+                                              side: const BorderSide(
+                                                color: Color(0xFFFCA5A5),
+                                              ),
+                                            ),
+                                            onPressed: working
+                                                ? null
+                                                : () => savePin(clear: true),
+                                            icon: const Icon(
+                                              Icons.lock_open_rounded,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              text('清除密码', 'Remove PIN'),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      text(
+                                        '说明：密码保存在飞机内，本机将自动记住免重复输入；其他手机/电脑连接时必须先输密码才能控制。若忘记密码，可在 ACFly 地面站把参数 BleSec_PinSet 设为 0 一键恢复。',
+                                        'PIN is stored in the drone. This device remembers it; other devices must enter the PIN. To reset a forgotten PIN, set BleSec_PinSet = 0 in ACFly Ground Station.',
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      _securityResultListener = null;
+      aliasCtrl.dispose();
+      bleSuffixCtrl.dispose();
+      pinCtrl.dispose();
+      pinConfirmCtrl.dispose();
+    }
   }
 
   void _handleRunPressed() {
@@ -942,10 +1699,17 @@ class _WorkspacePageState extends State<WorkspacePage> {
   String _jsonString(String input) =>
       '"${input.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"';
 
-  Future<T?> _showOverlayDialog<T>({required WidgetBuilder builder}) async {
+  Future<T?> _showOverlayDialog<T>({
+    required WidgetBuilder builder,
+    bool barrierDismissible = true,
+  }) async {
     controller.pushModalOverlay();
     try {
-      return await showDialog<T>(context: context, builder: builder);
+      return await showDialog<T>(
+        context: context,
+        barrierDismissible: barrierDismissible,
+        builder: builder,
+      );
     } finally {
       controller.popModalOverlay();
     }
@@ -2458,15 +3222,33 @@ class _WorkspacePageState extends State<WorkspacePage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (connected)
-                  Container(
-                    width: 7,
-                    height: 7,
-                    margin: const EdgeInsets.only(right: 7),
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(0xFFA7F3D0),
-                    ),
-                  )
+                  controller.deviceSecurity.locked
+                      ? const Padding(
+                          padding: EdgeInsets.only(right: 5),
+                          child: Icon(
+                            Icons.lock_rounded,
+                            size: 14,
+                            color: Color(0xFFFEF08A),
+                          ),
+                        )
+                      : controller.deviceSecurity.pinSet
+                      ? const Padding(
+                          padding: EdgeInsets.only(right: 5),
+                          child: Icon(
+                            Icons.verified_user_rounded,
+                            size: 14,
+                            color: Color(0xFFA7F3D0),
+                          ),
+                        )
+                      : Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsets.only(right: 7),
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(0xFFA7F3D0),
+                          ),
+                        )
                 else
                   Padding(
                     padding: const EdgeInsets.only(right: 5),
@@ -2479,8 +3261,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
                 Text(
                   controller.connected != null
                       ? compact
-                            ? controller.connected!
-                            : '${controller.connected} · ${text('已连接', 'Connected')}'
+                            ? controller.connectedDisplayName!
+                            : controller.deviceSecurity.locked
+                            ? '${controller.connectedDisplayName} · ${text('待输密码', 'Locked')}'
+                            : '${controller.connectedDisplayName} · ${text('已连接', 'Connected')}'
                       : compact
                       ? text('蓝牙', 'BLE')
                       : text('蓝牙 · 未连接', 'Bluetooth · Disconnected'),
@@ -2722,7 +3506,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      '${text('上次设备：', 'Last: ')}${controller.lastDeviceName!}',
+                      '${text('上次设备：', 'Last: ')}${controller.lastDeviceAlias != null && controller.lastDeviceAlias!.isNotEmpty ? '${controller.lastDeviceAlias} (${controller.lastDeviceName!})' : controller.lastDeviceName!}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -2820,15 +3604,103 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      device.name,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                device.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                            if (device.connected &&
+                                (controller.deviceSecurity.locked ||
+                                    controller.deviceSecurity.pinSet)) ...[
+                              const SizedBox(width: 5),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: controller.deviceSecurity.locked
+                                      ? const Color(0xFFFEF3C7)
+                                      : const Color(0xFFD1FAE5),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  controller.deviceSecurity.locked
+                                      ? text('待解锁', 'Locked')
+                                      : text('已加密', 'PIN'),
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: controller.deviceSecurity.locked
+                                        ? const Color(0xFFB45309)
+                                        : const Color(0xFF047857),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (device.alias != null && device.alias!.isNotEmpty)
+                          Text(
+                            device.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
+                  if (device.connected)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 7),
+                        foregroundColor: controller.deviceSecurity.locked
+                            ? const Color(0xFFD97706)
+                            : const Color(0xFF0369A1),
+                      ),
+                      onPressed: controller.busy
+                          ? null
+                          : () {
+                              if (controller.deviceSecurity.locked) {
+                                controller.promptDeviceUnlock();
+                              } else {
+                                _showDeviceSettingsDialog();
+                              }
+                            },
+                      icon: Icon(
+                        controller.deviceSecurity.locked
+                            ? Icons.key_rounded
+                            : Icons.tune_rounded,
+                        size: 15,
+                      ),
+                      label: Text(
+                        controller.deviceSecurity.locked
+                            ? text('输密码', 'Unlock')
+                            : text('密码/改名', 'PIN/Name'),
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    ),
                   TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
                     onPressed:
                         controller.busy ||
                             (controller.connected != null && !device.connected)

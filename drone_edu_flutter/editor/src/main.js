@@ -206,7 +206,17 @@ function mount(container, onEvent, platform = {}) {
     pickFile,
     showStatus,
   );
-  const bluetooth = createBluetooth(state, update, showStatus, () => execution.dispose(), platform.bluetooth);
+  const bluetooth = createBluetooth(
+    state,
+    update,
+    showStatus,
+    () => execution.dispose(),
+    platform.bluetooth,
+    {
+      onAuthRequired: (info) => emit('authRequired', info),
+      onSecurityResult: (info) => emit('securityResult', info),
+    },
+  );
   const execution = createExecution(
     state,
     editor,
@@ -554,6 +564,23 @@ function mount(container, onEvent, platform = {}) {
       bluetooth.forgetLastDevice();
     },
     disconnect: bluetooth.disconnectDevice,
+    deviceUnlock(pin) {
+      return bluetooth.unlockDevice(pin);
+    },
+    deviceSetPin(pin) {
+      return bluetooth.setDevicePassword(pin);
+    },
+    deviceRename(payload) {
+      try {
+        const parsed = typeof payload === 'string' ? JSON.parse(payload) : payload;
+        return bluetooth.renameDevice(parsed);
+      } catch (err) {
+        showStatus(err.message || '改名参数无效', 'error');
+      }
+    },
+    deviceAuthPrompt() {
+      bluetooth.requestAuthPrompt();
+    },
     run() {
       simulator.stopSimulation(true);
       execution.syncRealPoseToView?.();

@@ -874,6 +874,12 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
                  logCommunication('RECEIVED', packet, description);
             }
             break;
+        case 0xE1:
+        case 0xE2:
+            description = commandCode === 0xE1 ? 'Device Security Auth (0xE1)' : 'Device Rename ACK (0xE2)';
+            logCommunication('RECEIVED', packet, description);
+            bluetooth.handleSecurityPacket?.(packet);
+            break;
         default:
             description = `Command Response (Code 0x${commandCode.toString(16).toUpperCase()})`;
             logCommunication('RECEIVED', packet, description);
@@ -1504,6 +1510,11 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     const clickedBlock = blocklyWorkspace.value.getBlockById(event.blockId);
     if (!clickedBlock) return;
     if (!connectedDevice.value) return showStatus(t('status.connectBluetoothFirst'), 'error');
+    if (bluetooth.isSessionLocked?.()) {
+      showStatus('🔒 设备已开启密码保护，请先输入连接密码解锁后再运行', 'warning');
+      bluetooth.requestAuthPrompt?.();
+      return;
+    }
 
     // 1. 处理传感器模块点击 (此部分逻辑不变)
     if (clickedBlock.type.startsWith('drone_sensor_')) {
@@ -1576,6 +1587,11 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
 
         const blockDef = droneBlockDefinitions.find(b => b.id === clickedBlock.type.replace('drone_', ''));
         if (!blockDef) return;
+        if (blockDef.id !== 'emergency_stop' && bluetooth.isSessionLocked?.()) {
+            showStatus('🔒 设备已开启密码保护，请先输入连接密码解锁', 'warning');
+            bluetooth.requestAuthPrompt?.();
+            return;
+        }
 
         if (blockDef.id === 'emergency_stop' || blockDef.id === 'land_drone') {
             if (currentExecutionAborter.value) {
@@ -1630,6 +1646,11 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     
     if (keyPressStacks.length > 0) {
       const urgent = stackContainsUrgent(keyPressStacks);
+      if (!urgent && bluetooth.isSessionLocked?.()) {
+        showStatus('🔒 设备已开启密码保护，请先输入连接密码解锁', 'warning');
+        bluetooth.requestAuthPrompt?.();
+        return;
+      }
       if (isExecuting.value) {
         if (urgent) {
           console.log('[中断] 紧急/降落按键触发，立即中断当前任务...');
@@ -1709,6 +1730,11 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       return;
     }
     if (!connectedDevice.value) return showStatus(t('status.connectBluetoothFirst'), 'error');
+    if (bluetooth.isSessionLocked?.()) {
+      showStatus('🔒 设备已开启密码保护，请先输入连接密码解锁后再运行', 'warning');
+      bluetooth.requestAuthPrompt?.();
+      return;
+    }
     
     const runStack = blocklyWorkspace.value.getTopBlocks(true).find(b => b.type === 'drone_when_run_clicked');
     if (runStack) {
@@ -1855,6 +1881,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     logCommunication('SYSTEM', null, `Connecting to device ${deviceId}...`);
     startBufferMonitoring();
     await originalConnectDevice(deviceId, handleBluetoothResponse);
+    if (connectedDevice.value) {
+      await bluetooth.probeSecurity?.();
+    }
     onDebugStateChanged?.();
     if (connectedDevice.value) {
       startTelemetryPolling();
@@ -1870,6 +1899,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     communicationLog.length = 0;
     startBufferMonitoring();
     await originalReconnectLast?.(handleBluetoothResponse);
+    if (connectedDevice.value) {
+      await bluetooth.probeSecurity?.();
+    }
     onDebugStateChanged?.();
     if (connectedDevice.value) {
       startTelemetryPolling();

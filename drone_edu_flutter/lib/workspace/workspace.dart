@@ -12,6 +12,8 @@ class WorkspaceController extends ChangeNotifier {
   void Function(String message, String type)? onAlert;
   void Function(List<PreflightIssue> issues, double voltage)? onPreflightResult;
   void Function(DronePhoto photo)? onPhotoReceived;
+  void Function(DeviceAuthPrompt prompt)? onAuthRequired;
+  void Function(DeviceSecurityResult result)? onSecurityResult;
 
   bool ready = false;
   bool compatible = false;
@@ -30,6 +32,8 @@ class WorkspaceController extends ChangeNotifier {
   String language = 'zh-CN';
   String? connected;
   String? lastDeviceName;
+  String? lastDeviceAlias;
+  DeviceSecurityState deviceSecurity = const DeviceSecurityState();
   String? activeProjectId;
   String activeProjectName = '';
   String? failure;
@@ -118,12 +122,45 @@ class WorkspaceController extends ChangeNotifier {
     invoke('step');
   }
 
+  String? get connectedDisplayName {
+    final alias = deviceSecurity.alias;
+    if (alias != null && alias.isNotEmpty) return alias;
+    return connected;
+  }
+
   void reconnectLastDevice() {
     invoke('reconnectLast');
   }
 
   void forgetLastDevice() {
     invoke('forgetLastDevice');
+  }
+
+  void unlockDevice(String pin) {
+    invoke('deviceUnlock', pin);
+  }
+
+  void setDevicePin(String pin) {
+    invoke('deviceSetPin', pin);
+  }
+
+  void renameDevice({
+    String? localAlias,
+    String? bleSuffix,
+    bool updateBroadcast = false,
+  }) {
+    invoke(
+      'deviceRename',
+      jsonEncode({
+        'localAlias': ?localAlias,
+        'bleSuffix': ?bleSuffix,
+        'updateBroadcast': updateBroadcast,
+      }),
+    );
+  }
+
+  void promptDeviceUnlock() {
+    invoke('deviceAuthPrompt');
   }
 
   void clearLogs() {
@@ -375,6 +412,16 @@ class WorkspaceController extends ChangeNotifier {
         if (event.containsKey('lastDeviceName')) {
           lastDeviceName = event['lastDeviceName'] as String?;
         }
+        if (event.containsKey('lastDeviceAlias')) {
+          lastDeviceAlias = event['lastDeviceAlias'] as String?;
+        }
+        if (event['deviceSecurity'] is Map) {
+          deviceSecurity = DeviceSecurityState.from(
+            (event['deviceSecurity'] as Map).cast<String, dynamic>(),
+          );
+        } else if (connected == null) {
+          deviceSecurity = const DeviceSecurityState();
+        }
         activeProjectId = event['activeProjectId'] as String? ?? activeProjectId;
         activeProjectName =
             (event['activeProjectName'] as String?) ?? activeProjectName;
@@ -437,6 +484,29 @@ class WorkspaceController extends ChangeNotifier {
           } catch (_) {}
         }
         return;
+      case 'authRequired':
+        onAuthRequired?.call(
+          DeviceAuthPrompt(
+            deviceId: (event['deviceId'] ?? '').toString(),
+            deviceName: (event['deviceName'] ?? '').toString(),
+            alias: event['alias'] as String?,
+            reason: (event['reason'] ?? 'required').toString(),
+          ),
+        );
+        return;
+      case 'securityResult':
+        onSecurityResult?.call(
+          DeviceSecurityResult(
+            action: (event['action'] ?? '').toString(),
+            ok: event['ok'] == true,
+            wrongPin: event['wrongPin'] == true,
+            willDisconnect: event['willDisconnect'] == true,
+            pinSet: event['pinSet'] == true,
+            newName: event['newName'] as String?,
+            message: (event['message'] ?? '').toString(),
+          ),
+        );
+        return;
       case 'error':
         markFailure((event['message'] as String?) ?? 'Blockly mount error');
         return;
@@ -475,17 +545,93 @@ class WorkspaceSensor {
 }
 
 class WorkspaceDevice {
-  WorkspaceDevice(this.id, this.name, this.connected);
+  WorkspaceDevice(this.id, this.name, this.connected, {this.alias});
 
   factory WorkspaceDevice.from(dynamic record) => WorkspaceDevice(
     record['id'] as String,
     record['name'] as String,
     record['connected'] == true,
+    alias: record['alias'] as String?,
   );
 
   final String id;
   final String name;
   final bool connected;
+  final String? alias;
+
+  String get displayName =>
+      (alias != null && alias!.isNotEmpty) ? alias! : name;
+}
+
+class DeviceSecurityState {
+  const DeviceSecurityState({
+    this.supported = false,
+    this.checking = false,
+    this.pinSet = false,
+    this.authed = true,
+    this.locked = false,
+    this.customNameSet = false,
+    this.rawName,
+    this.alias,
+  });
+
+  factory DeviceSecurityState.from(Map<String, dynamic> map) =>
+      DeviceSecurityState(
+        supported: map['supported'] == true,
+        checking: map['checking'] == true,
+        pinSet: map['pinSet'] == true,
+        authed: map['authed'] != false,
+        locked: map['locked'] == true,
+        customNameSet: map['customNameSet'] == true,
+        rawName: map['rawName'] as String?,
+        alias: map['alias'] as String?,
+      );
+
+  final bool supported;
+  final bool checking;
+  final bool pinSet;
+  final bool authed;
+  final bool locked;
+  final bool customNameSet;
+  final String? rawName;
+  final String? alias;
+}
+
+class DeviceAuthPrompt {
+  const DeviceAuthPrompt({
+    required this.deviceId,
+    required this.deviceName,
+    required this.reason,
+    this.alias,
+  });
+
+  final String deviceId;
+  final String deviceName;
+  final String reason;
+  final String? alias;
+
+  String get displayName =>
+      (alias != null && alias!.isNotEmpty) ? '$alias ($deviceName)' : deviceName;
+}
+
+class DeviceSecurityResult {
+  const DeviceSecurityResult({
+    required this.action,
+    required this.ok,
+    required this.message,
+    this.wrongPin = false,
+    this.willDisconnect = false,
+    this.pinSet = false,
+    this.newName,
+  });
+
+  final String action;
+  final bool ok;
+  final bool wrongPin;
+  final bool willDisconnect;
+  final bool pinSet;
+  final String? newName;
+  final String message;
 }
 
 class WorkspaceProject {
