@@ -114,19 +114,94 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
   let dragCleanupListeners = null;
 
   /**
-   * 调优 Blockly 12 拖动、长按与拆块体验：
-   * - 降低起拖死区（dragRadius: 3, flyoutDragRadius: 5），按下即走不发黏
-   * - 扩大拼合吸附（snapRadius: 36），同时缩小拆块回吸（connectingSnapRadius: 20, currentConnectionPreference: 3）
-   * - 支持 Shift / Alt / Ctrl / Cmd + 拖动单块抽离并自动缝合上下积木
-   * - 右键 / 长按菜单置顶「单独拆出此积木」与「从此处拆分为两段」一键拆分项
+   * 彻底修复 Blockly 12.2.0 在 Flutter Web / WebView2 / Android 下的长按按不住与多块连接卡顿：
+   * 1. 修复 Blockly 12.2.0 `WorkspaceSvg.markFocused()` 调用 `svg.focus()` 抢走积木焦点，
+   *    导致 `FocusManager` 把 `getSelected()` 清空、进而 `Gesture.updateIsDragging()` 抓不住积木的问题；
+   * 2. 加固 `Gesture.updateIsDragging()`：直接以 `this.targetBlock` 为拖动目标并恢复焦点，杜绝“按不住/变拖画布”；
+   * 3. 修正连接吸附迟滞半径（connectingSnapRadius > snapRadius），消除多模块连接时预览鬼畜闪烁；
+   * 4. 支持 Shift/Alt/Ctrl/Cmd + 拖动抽离单块，并在右键/长按菜单置顶两个一键拆分项。
    */
   function _installDragAndSplitEnhancements() {
     if (Blockly.config) {
       Blockly.config.dragRadius = 3;
       Blockly.config.flyoutDragRadius = 5;
-      Blockly.config.snapRadius = 36;
-      Blockly.config.connectingSnapRadius = 20;
-      Blockly.config.currentConnectionPreference = 3;
+      // 必须满足 connectingSnapRadius >= snapRadius（迟滞回差），否则多模块靠近连接口会逐帧闪烁！
+      Blockly.config.snapRadius = 28;
+      Blockly.config.connectingSnapRadius = 36;
+      Blockly.config.currentConnectionPreference = 6;
+    }
+
+    // 关键修复 1：阻止 WorkspaceSvg.markFocused() 在按住积木时调用 parentSvg.focus() 抢走积木焦点
+    const wsProto = Blockly.WorkspaceSvg?.prototype;
+    if (wsProto && !wsProto._eduMarkFocusedPatched) {
+      wsProto._eduMarkFocusedPatched = true;
+      wsProto.markFocused = function () {
+        if (this.options.parentWorkspace) {
+          this.options.parentWorkspace.markFocused();
+          return;
+        }
+        Blockly.common.setMainWorkspace(this);
+        if (this.currentGesture_?.targetBlock) return;
+        const svg = this.getParentSvg?.();
+        if (svg && !svg.contains(document.activeElement)) {
+          svg.focus({ preventScroll: true });
+        }
+      };
+    }
+
+    // 关键修复 2：修复 Gesture.handleWsStart（点击数字阴影块时应聚焦 targetBlock）
+    // 与 Gesture.updateIsDragging（永远优先抓取 this.targetBlock，不因 FocusManager 失焦而“按不住”）
+    const gestureProto = Blockly.Gesture?.prototype;
+    if (gestureProto && !gestureProto._eduDragPatched) {
+      gestureProto._eduDragPatched = true;
+      const origUpdateIsDragging = gestureProto.updateIsDragging;
+      gestureProto.updateIsDragging = function (e) {
+        if (!this.startWorkspace_) {
+          throw Error('Cannot update dragging because the start workspace is undefined');
+        }
+        if (this.calledUpdateIsDragging) {
+          throw Error('updateIsDragging_ should only be called once per gesture.');
+        }
+
+        // 工具箱拉出场景仍交给原逻辑处理（包含滚动方向判断与新块创建）
+        if (this.flyout) {
+          this.calledUpdateIsDragging = true;
+          const pulled = this.updateIsDraggingFromFlyout();
+          const dragged = pulled ? this.targetBlock : null;
+          if (dragged && dragged.isMovable?.()) {
+            try {
+              Blockly.getFocusManager?.()?.focusNode?.(dragged);
+            } catch {}
+            this.dragging = true;
+            this.dragger = this.createDragger(dragged, this.startWorkspace_);
+            this.dragger.onDragStart(e);
+            this.dragger.onDrag(e, this.currentDragDeltaXY);
+          } else {
+            this.updateIsDraggingWorkspace();
+          }
+          return;
+        }
+
+        // 画布积木拖动：只要按下命中了 targetBlock（且非气泡/注释），无条件抓取该积木
+        if (this.targetBlock && !this.startBubble && !this.startComment) {
+          this.calledUpdateIsDragging = true;
+          const block = this.targetBlock;
+          if (block.isMovable?.()) {
+            try {
+              Blockly.getFocusManager?.()?.focusNode?.(block);
+            } catch {}
+            this.dragging = true;
+            this.dragger = this.createDragger(block, this.startWorkspace_);
+            this.dragger.onDragStart(e);
+            this.dragger.onDrag(e, this.currentDragDeltaXY);
+          } else {
+            this.updateIsDraggingWorkspace();
+          }
+          return;
+        }
+
+        return origUpdateIsDragging.call(this, e);
+      };
     }
 
     const dragProto = Blockly.dragging?.BlockDragStrategy?.prototype;
@@ -459,7 +534,7 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
 
     _patchToolboxFocus(blocklyWorkspace.value);
 
-    // 防止触屏/WebView2 遇到 pointercancel 或窗口失焦时手势卡死在半空
+    // 防止触屏遇到 pointercancel 或真实切出窗口时手势卡死在半空（忽略内部元素失焦）
     const cancelStuckDrag = () => {
       const ws = blocklyWorkspace.value;
       if (ws?.isDragging?.()) {
@@ -469,16 +544,19 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
       }
       document.body?.classList?.remove('edu-blockly-dragging');
     };
+    const handleWindowBlur = () => {
+      if (!document.hasFocus()) cancelStuckDrag();
+    };
     const clearDraggingClass = () => {
       document.body?.classList?.remove('edu-blockly-dragging');
     };
     window.addEventListener('pointercancel', cancelStuckDrag, true);
     window.addEventListener('pointerup', clearDraggingClass, true);
-    window.addEventListener('blur', cancelStuckDrag);
+    window.addEventListener('blur', handleWindowBlur);
     dragCleanupListeners = () => {
       window.removeEventListener('pointercancel', cancelStuckDrag, true);
       window.removeEventListener('pointerup', clearDraggingClass, true);
-      window.removeEventListener('blur', cancelStuckDrag);
+      window.removeEventListener('blur', handleWindowBlur);
     };
 
     resizeObserver = new ResizeObserver(() => {
