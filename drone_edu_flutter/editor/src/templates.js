@@ -215,6 +215,35 @@ export const TEMPLATE_WORKSPACES = {
     ]),
   },
 
+  stunt_show: {
+    zh: '特技飞行秀（画圆 + 8字 + 炫彩陀螺）',
+    en: 'Stunt Flight Show (Circle + Fig-8 + Spin)',
+    state: workspaceState([
+      stack(
+        60,
+        40,
+        blk('drone_when_run_clicked'),
+        blk('drone_unlock_drone'),
+        speed(60),
+        rgb(14, 165, 233),
+        takeOff(110),
+        blk('drone_stunt_circle', {
+          fields: { DIRECTION: 'clockwise' },
+          inputs: { RADIUS: num(60) },
+        }),
+        rgb(168, 85, 247),
+        blk('drone_stunt_figure_eight', {
+          inputs: { RADIUS: num(50) },
+        }),
+        blk('drone_stunt_spin_show', {
+          inputs: { TURNS: num(2) },
+        }),
+        rgb(16, 185, 129),
+        land(30),
+      ),
+    ]),
+  },
+
   spiral: {
     zh: '变量螺旋爬升（变量与调试）',
     en: 'Variable Spiral Climb',

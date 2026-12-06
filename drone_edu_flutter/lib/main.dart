@@ -1061,6 +1061,18 @@ class _WorkspacePageState extends State<WorkspacePage> {
         ),
       ),
       (
+        id: 'stunt_show',
+        category: 'flight',
+        tag: text('特技动作', 'Stunts'),
+        icon: Icons.auto_awesome_rounded,
+        accent: const Color(0xFF8B5CF6),
+        title: text('特技飞行秀（画圆 + 8字 + 炫彩陀螺）', 'Stunt Show (Circle + Fig-8 + Spin)'),
+        desc: text(
+          '起飞后一键绕圆飞行、8 字绕飞并展示 2 圈炫彩陀螺秀，直观体验特技动作模块。',
+          'Take off, fly a smooth circle, figure-8 loop, and a 2-turn rainbow spin show.',
+        ),
+      ),
+      (
         id: 'spiral',
         category: 'flight',
         tag: text('变量+调试', 'Vars + Debug'),

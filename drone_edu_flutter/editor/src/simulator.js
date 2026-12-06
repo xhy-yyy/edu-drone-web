@@ -1,6 +1,7 @@
 import * as Blockly from 'blockly/core';
 import { javascriptGenerator } from 'blockly/javascript';
 import { locale, t } from './locale.js';
+import { planStuntTrajectory, STUNT_BLOCK_IDS } from './stunts.js';
 
 javascriptGenerator.addReservedWords('stepGate,__readVars');
 
@@ -771,6 +772,99 @@ export function createSimulator(state, editor, showStatus, update) {
           });
           yaw = (((startYaw + sign * angle) % 360) + 360) % 360;
           updateSimData({ gyroZ: yaw });
+          break;
+        }
+        case 'stunt_circle':
+        case 'stunt_figure_eight':
+        case 'stunt_wave':
+        case 'stunt_helix':
+        case 'stunt_diamond':
+        case 'stunt_spin_show': {
+          const plan = planStuntTrajectory(blockId, params, alt * 100);
+          if (!plan) break;
+          activeCommand = isZh ? plan.summaryZh : plan.summaryEn;
+          showStatus(
+            isZh ? `[1:1模拟] 特技：${plan.summaryZh}` : `[1:1 Sim] Stunt: ${plan.summaryEn}`,
+            'info',
+          );
+          if (plan.kind === 'spin') {
+            const totalDeg = plan.turns * 360;
+            const startYaw = yaw;
+            let lastColorIdx = -1;
+            await runLinearProfile({
+              distance: totalDeg,
+              maxSpeed: FW.YAW_RATE_DEG_S * 1.45,
+              accel: FW.YAW_ACC_DEG_S2 * 1.4,
+              signal: run.signal,
+              onStep: (frac) => {
+                const curDeg = totalDeg * frac;
+                const colorIdx = Math.floor(curDeg / 90) % plan.colors.length;
+                const patch = {
+                  gyroZ: startYaw + curDeg,
+                  simPitch: 0,
+                  simRoll: 0,
+                  simSpeed: 0,
+                };
+                if (colorIdx !== lastColorIdx) {
+                  lastColorIdx = colorIdx;
+                  const [r, g, b] = plan.colors[colorIdx];
+                  patch.ledR = r;
+                  patch.ledG = g;
+                  patch.ledB = b;
+                }
+                updateSimData(patch);
+              },
+            });
+            yaw = (((startYaw + totalDeg) % 360) + 360) % 360;
+            updateSimData({ gyroZ: yaw });
+            break;
+          }
+
+          const startX = x;
+          const startY = y;
+          const startAlt = alt;
+          const startVolt = voltage;
+          const rad = (yaw * Math.PI) / 180;
+          const velXY = Math.min(FW.MAX_AUTO_VEL_XY_CM, flyspeedCm) / 100;
+          const accXY = FW.MAX_AUTO_ACC_XY_CM / 100;
+
+          await runLinearProfile({
+            distance: plan.totalLengthM,
+            maxSpeed: velXY,
+            accel: accXY,
+            signal: run.signal,
+            onStep: (frac, v) => {
+              const s = plan.sampleM(frac);
+              const wx = startX + Math.sin(rad) * s.fwdM - Math.cos(rad) * s.leftM;
+              const wy = startY + Math.cos(rad) * s.fwdM + Math.sin(rad) * s.leftM;
+              const wz = Math.max(0.15, Math.min(FW.MAX_HEIGHT_M, startAlt + s.upM));
+              const lean = Math.min(FW.MAX_LEAN_DEG, v * 5.2);
+              updateSimData({
+                opticalFlowX: wx,
+                opticalFlowY: wy,
+                laserHeight: wz,
+                pressureAltitude: wz,
+                simPitch: -s.tanFwd * lean,
+                simRoll: -s.tanLeft * lean,
+                simSpeed: v,
+                voltage: Math.max(3.56, startVolt - Math.min(0.08, plan.totalLengthM * 0.002) * frac),
+              });
+            },
+          });
+          const endPt = plan.sampleM(1.0);
+          x = startX + Math.sin(rad) * endPt.fwdM - Math.cos(rad) * endPt.leftM;
+          y = startY + Math.cos(rad) * endPt.fwdM + Math.sin(rad) * endPt.leftM;
+          alt = Math.max(0.15, Math.min(FW.MAX_HEIGHT_M, startAlt + endPt.upM));
+          voltage = Math.max(3.56, startVolt - Math.min(0.08, plan.totalLengthM * 0.002));
+          updateSimData({
+            opticalFlowX: x,
+            opticalFlowY: y,
+            laserHeight: alt,
+            pressureAltitude: alt,
+            simPitch: 0,
+            simRoll: 0,
+            simSpeed: 0,
+          });
           break;
         }
         case 'wait': {

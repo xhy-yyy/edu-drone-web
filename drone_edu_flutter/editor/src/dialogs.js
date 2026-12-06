@@ -462,6 +462,22 @@ function resolveRangeHint(parentType, inputName) {
       return zh ? '支持正负偏移（单位 cm，0 为无偏移）' : 'Signed offset in cm (0 = no offset)';
     case 'drone_emit_infrared_data':
       return zh ? '单字节范围 0–255' : 'Single byte range 0–255';
+    case 'drone_stunt_circle':
+      return zh ? '安全半径 20–200 cm（默认 60 cm）' : 'Safe radius 20–200 cm (default 60 cm)';
+    case 'drone_stunt_figure_eight':
+      return zh ? '单圆安全半径 20–150 cm（默认 50 cm）' : 'Loop radius 20–150 cm (default 50 cm)';
+    case 'drone_stunt_wave':
+      return inputName === 'HEIGHT'
+        ? (zh ? '上下起伏振幅 15–60 cm（自动防撞地/限高）' : 'Wave amplitude 15–60 cm')
+        : (zh ? '总前进距离 40–300 cm（默认 120 cm）' : 'Forward distance 40–300 cm');
+    case 'drone_stunt_helix':
+      return inputName === 'HEIGHT'
+        ? (zh ? '爬升/下降高度 20–120 cm（自动限高保护）' : 'Vertical span 20–120 cm')
+        : (zh ? '螺旋半径 20–150 cm（默认 50 cm）' : 'Helix radius 20–150 cm');
+    case 'drone_stunt_diamond':
+      return zh ? '菱形边长 25–200 cm（默认 60 cm）' : 'Diamond side 25–200 cm (default 60 cm)';
+    case 'drone_stunt_spin_show':
+      return zh ? '旋转圈数 1–5 圈（每 90° 自动切换机载炫彩灯光）' : 'Spins 1–5 full turns with RGB light cycle';
     default:
       if (inputName === 'TIMES') {
         return zh ? '循环次数，建议 1–50 的正整数' : 'Repeat count (positive integer)';

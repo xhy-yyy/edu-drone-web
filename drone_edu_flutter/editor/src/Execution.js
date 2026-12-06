@@ -3,6 +3,7 @@ import { javascriptGenerator } from 'blockly/javascript';
 import { t } from './locale.js';
 import * as DroneProtocol from './drone-api.js';
 import { normalizeKeyValue } from './keys.js';
+import { planStuntTrajectory, STUNT_BLOCK_IDS } from './stunts.js';
 
 javascriptGenerator.addReservedWords('highlightBlock,stepGate,__readVars,executeCommand,sensors,checkLoop,waitForKey,isKeyPressed');
 
@@ -181,6 +182,30 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         speedMs: 0.45,
       };
     }
+    if (blockId === 'fly_waypoint_3d') {
+      const fwdM = (Number(params.FWD) || 0) / 100;
+      const leftM = (Number(params.LEFT) || 0) / 100;
+      const upM = (Number(params.UP) || 0) / 100;
+      const velM = Math.max(0.15, Math.min(3.0, realPose.speedCm / 100));
+      const dx = Math.sin(rad) * fwdM - Math.cos(rad) * leftM;
+      const dy = Math.cos(rad) * fwdM + Math.sin(rad) * leftM;
+      const distM = Math.hypot(fwdM, leftM, upM);
+      const horiz = Math.hypot(fwdM, leftM) || 1;
+      const pitch = Math.abs(fwdM) > 0.01 ? -(fwdM / horiz) * 6 : 0;
+      const roll = Math.abs(leftM) > 0.01 ? -(leftM / horiz) * 6 : 0;
+      return {
+        blockId,
+        isVertical: Math.abs(upM) > 0.01,
+        x: realPose.x + dx,
+        y: realPose.y + dy,
+        alt: Math.max(0.15, Math.min(3.0, realPose.alt + upM)),
+        yaw: realPose.yaw,
+        durationMs: Math.max(350, (distM / velM) * 1000),
+        pitch,
+        roll,
+        speedMs: velM,
+      };
+    }
     if (blockId === 'fly_direction') {
       const dir = String(params.DIRECTION || 'forward');
       const distM = Math.max(0, (Number(params.DISTANCE) || 50) / 100);
@@ -353,6 +378,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         const landingType = params?.TYPE || 'normal';
         return landingType === 'normal' ? 0x2F : 0xF4;
       case 'fly_direction': return 0x23;
+      case 'fly_waypoint_3d': return 0x24;
       case 'rotate_drone': return 0x25;
       case 'unlock_drone': return 0x2B;
       case 'set_flight_speed': return 0x28;
@@ -384,6 +410,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       case 0x2F: return '普通降落';
       case 0x2E: return '定点降落';
       case 0x23: return '移动';
+      case 0x24: return '三轴航点';
       case 0x25: return '旋转';
       case 0x2B: return '解锁';
       case 0x28: return '设置飞行速度';
@@ -1117,12 +1144,54 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     }
   }
 
+  async function executeStuntBlock(blockId, params) {
+    const plan = planStuntTrajectory(blockId, params, Math.round(realPose.alt * 100));
+    if (!plan) throw new Error(`未知特技指令: ${blockId}`);
+    updateExecutionStatus({ currentCommand: plan.summaryZh, isWaiting: false });
+    showStatus(`✨ 执行特技: ${plan.summaryZh}`, 'info');
+
+    if (plan.kind === 'spin') {
+      const totalQuarters = plan.turns * 4;
+      for (let i = 0; i < totalQuarters; i++) {
+        if (!isExecuting.value) throw new Error('Execution was stopped');
+        const [r, g, b] = plan.colors[i % plan.colors.length];
+        await executeCommand('set_aircraft_light_rgb', { R: r, G: g, B: b });
+        if (!isExecuting.value) throw new Error('Execution was stopped');
+        await executeCommand('rotate_drone', { DIRECTION: 'clockwise', ANGLE: 90 });
+      }
+      return;
+    }
+
+    const total = plan.steps.length;
+    for (let i = 0; i < total; i++) {
+      if (!isExecuting.value) throw new Error('Execution was stopped');
+      const step = plan.steps[i];
+      updateExecutionStatus({
+        currentCommand: `${plan.summaryZh} (${i + 1}/${total})`,
+        isWaiting: false,
+      });
+      await executeCommand('fly_waypoint_3d', {
+        FWD: step.fwdCm,
+        LEFT: step.leftCm,
+        UP: step.upCm,
+      });
+    }
+  }
+
   async function executeCommand(blockId, params, isCompositeModule = false) {
     if (!isExecuting.value) {
         throw new Error('Execution was stopped');
     }
 
-    const blockDef = droneBlockDefinitions.find(b => b.id === blockId);
+    if (STUNT_BLOCK_IDS.has(blockId)) {
+      await executeStuntBlock(blockId, params);
+      return;
+    }
+
+    const blockDef =
+      blockId === 'fly_waypoint_3d'
+        ? { id: 'fly_waypoint_3d', nameKey: 'blockly.flyDirection', category: '动作' }
+        : droneBlockDefinitions.find(b => b.id === blockId);
     if (!blockDef) throw new Error(`指令定义 ${blockId} 未找到`);
 
     let priority = COMMAND_PRIORITY.NORMAL;
@@ -1157,6 +1226,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     } else if (blockId === 'land_drone') {
         commandFunction = DroneProtocol.landDrone;
         commandArgs = [params?.SPEED ?? 30];
+    } else if (blockId === 'fly_waypoint_3d') {
+        commandFunction = DroneProtocol.flyWaypoint3D;
+        commandArgs = [params?.FWD ?? 0, params?.LEFT ?? 0, params?.UP ?? 0];
     } else if (blockId === 'fly_direction' && params?.DIRECTION === 'down') {
         // 适配固件 M35_Auto1.cpp:800-815：下降指令无地面下限检查，若目标低于 15cm 会撞地且永远不回 0x01
         let distCm = Math.max(0, Math.round(Number(params?.DISTANCE) || 0));

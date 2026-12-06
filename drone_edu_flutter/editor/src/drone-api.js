@@ -116,6 +116,33 @@ export async function flyDirection(direction, distanceCm) {
   return sendBluetoothData(data, `移动指令 - 方向: ${direction}, 距离: ${dist}cm`);
 }
 
+// 适配飞控 pzstudio_unpack.cpp:459-485 & M35_Auto1.cpp:874-920 (PZStudio_WayPoint_2 = 0x24)
+// 机身 FLU 坐标系三轴同步相对航点：+fwdCm 前进 / +leftCm 左移 / +upCm 上升（方向字节恒取 0x01/0x02 保证固件 params[4..6] 全部初始化）
+export async function flyWaypoint3D(fwdCm = 0, leftCm = 0, upCm = 0) {
+  const fx = Number(fwdCm) || 0;
+  const ly = Number(leftCm) || 0;
+  const uz = Number(upCm) || 0;
+  const divX = fx >= 0 ? 0x01 : 0x02;
+  const distX = clampUint16(Math.abs(fx), 0);
+  const divY = ly >= 0 ? 0x01 : 0x02;
+  const distY = clampUint16(Math.abs(ly), 0);
+  const divZ = uz >= 0 ? 0x01 : 0x02;
+  const distZ = clampUint16(Math.abs(uz), 0);
+  const data = new Uint8Array(16);
+  data.set([
+    0xAA, 0xFA, 0x24,
+    divX, (distX >> 8) & 0xFF, distX & 0xFF,
+    divY, (distY >> 8) & 0xFF, distY & 0xFF,
+    divZ, (distZ >> 8) & 0xFF, distZ & 0xFF,
+    0x00, 0x00, 0x00,
+  ]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(
+    data,
+    `三轴航点(0x24) - 前:${Math.round(fx)}cm 左:${Math.round(ly)}cm 上:${Math.round(uz)}cm`,
+  );
+}
+
 // 修复：旋转指令 - 角度2字节在字节4-5位置
 export async function rotateDrone(direction, angleDegrees) {
   const rotationCode = direction === 'clockwise' ? 0x01 : 0x02;

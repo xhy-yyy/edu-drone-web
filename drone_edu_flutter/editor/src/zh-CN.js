@@ -132,6 +132,7 @@ export default {
     // Categories
     events: '事件',
     droneActions: '无人机动作',
+    droneStunts: '特技动作',
     droneSettings: '无人机设置',
     control: '控制',
     sensors: '传感器',
@@ -162,6 +163,19 @@ export default {
     flyDirection: '移动',
     rotateDrone: '旋转',
     unlockDrone: '无人机解锁怠速',
+    stuntCircle: '绕圆飞行',
+    stuntFigureEight: '8字绕飞',
+    stuntWave: '波浪起伏',
+    stuntHelix: '螺旋盘旋',
+    stuntDiamond: '空中菱形',
+    stuntSpinShow: '炫彩陀螺秀',
+    radiusCm: '半径 (cm)',
+    waveHeightCm: '起伏高度 (cm)',
+    helixHeightCm: '爬升/下降高度 (cm)',
+    sideLengthCm: '边长 (cm)',
+    turnsCount: '圈数',
+    climbUp: '螺旋上升',
+    descendDown: '螺旋下降',
     wait: '等待',
 
     // Block names - Settings

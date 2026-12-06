@@ -132,6 +132,7 @@ export default {
     // Categories
     events: 'Events',
     droneActions: 'Drone Actions',
+    droneStunts: 'Stunt Moves',
     droneSettings: 'Drone Settings',
     control: 'Control',
     sensors: 'Sensors',
@@ -162,6 +163,19 @@ export default {
     flyDirection: 'Move',
     rotateDrone: 'Rotate',
     unlockDrone: 'Unlock Drone Idle',
+    stuntCircle: 'Fly Circle',
+    stuntFigureEight: 'Figure-8 Loop',
+    stuntWave: 'Wave Flight',
+    stuntHelix: '3D Helix',
+    stuntDiamond: 'Diamond Path',
+    stuntSpinShow: 'Rainbow Spin',
+    radiusCm: 'Radius (cm)',
+    waveHeightCm: 'Wave Height (cm)',
+    helixHeightCm: 'Vertical Span (cm)',
+    sideLengthCm: 'Side (cm)',
+    turnsCount: 'Turns',
+    climbUp: 'Climb Up',
+    descendDown: 'Descend Down',
     wait: 'Wait',
 
     // Block names - Settings

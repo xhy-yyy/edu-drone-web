@@ -49,6 +49,13 @@ const droneBlockDefinitions = [
   { id: 'rotate_drone', nameKey: 'blockly.rotateDrone', category: '动作', color: '#9C27B0', inputs: [ { key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: 'clockwise', options: [{ value: 'clockwise', labelKey: 'blockly.clockwise' }, { value: 'counterclockwise', labelKey: 'blockly.counterclockwise' }] }, { key: 'ANGLE', labelKey: 'blockly.angle', type: 'number', value: 90 } ] },
   { id: 'land_drone', nameKey: 'blockly.landDrone', category: '动作', color: '#FF9800', inputs: [{ key: 'SPEED', labelKey: 'blockly.speed', type: 'number', value: 30 }] },
   { id: 'emergency_stop', nameKey: 'blockly.emergencyStop', category: '动作', color: '#F44336', inputs: [] },
+  // 特技动作：基于飞控 0x24 三轴同步航点 / 0x25 旋转 / 0x26 RGB 组合实现（真机 + 3D 模拟全支持）
+  { id: 'stunt_circle', nameKey: 'blockly.stuntCircle', category: '特技', color: '#8B5CF6', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: 'clockwise', options: [{ value: 'clockwise', labelKey: 'blockly.clockwise' }, { value: 'counterclockwise', labelKey: 'blockly.counterclockwise' }] }, { key: 'RADIUS', labelKey: 'blockly.radiusCm', type: 'number', value: 60 }] },
+  { id: 'stunt_figure_eight', nameKey: 'blockly.stuntFigureEight', category: '特技', color: '#7C3AED', inputs: [{ key: 'RADIUS', labelKey: 'blockly.radiusCm', type: 'number', value: 50 }] },
+  { id: 'stunt_wave', nameKey: 'blockly.stuntWave', category: '特技', color: '#6366F1', inputs: [{ key: 'DISTANCE', labelKey: 'blockly.distance', type: 'number', value: 120 }, { key: 'HEIGHT', labelKey: 'blockly.waveHeightCm', type: 'number', value: 30 }] },
+  { id: 'stunt_helix', nameKey: 'blockly.stuntHelix', category: '特技', color: '#9333EA', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: 'up', options: [{ value: 'up', labelKey: 'blockly.climbUp' }, { value: 'down', labelKey: 'blockly.descendDown' }] }, { key: 'RADIUS', labelKey: 'blockly.radiusCm', type: 'number', value: 50 }, { key: 'HEIGHT', labelKey: 'blockly.helixHeightCm', type: 'number', value: 60 }] },
+  { id: 'stunt_diamond', nameKey: 'blockly.stuntDiamond', category: '特技', color: '#A855F7', inputs: [{ key: 'SIZE', labelKey: 'blockly.sideLengthCm', type: 'number', value: 60 }] },
+  { id: 'stunt_spin_show', nameKey: 'blockly.stuntSpinShow', category: '特技', color: '#EC4899', inputs: [{ key: 'TURNS', labelKey: 'blockly.turnsCount', type: 'number', value: 2 }] },
   // 进阶视觉 / 定点 / 巡线 / 校准 / 外设动作（暂归入「测试中」分类，便于后续逐项联调）
   { id: 'fixed_point_current_tag_height', nameKey: 'blockly.fixedPointCurrentTagHeight', category: '动作', testing: true, testingNoteZh: '测试中：需下视 OpenMV 识别标签，且固件超时已注释、无标签会持续悬停', testingNoteEn: 'Testing: requires OpenMV tag detection; firmware timeout is disabled', color: '#4CAF50', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100 }] },
   { id: 'fixed_point_current_position_height', nameKey: 'blockly.fixedPointCurrentPositionHeight', category: '动作', testing: true, testingNoteZh: '测试中：固件限高判断变量有偏差且仅 ±15cm/s，待真机实测调整', testingNoteEn: 'Testing: firmware height check needs verification on hardware', color: '#4CAF50', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100.0 }] },
@@ -462,6 +469,9 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
           <sep></sep>
           <category name="${t('blockly.droneActions')}" colour="#4CAF50">
             ${droneBlockDefinitions.filter(b => b.category === '动作' && !b.testing).map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
+          </category>
+          <category name="${t('blockly.droneStunts')}" colour="#8B5CF6">
+            ${droneBlockDefinitions.filter(b => b.category === '特技' && !b.testing).map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
           </category>
           <category name="${t('blockly.droneSettings')}" colour="#E91E63">
             ${droneBlockDefinitions.filter(b => b.category === '设置' && !b.testing).map(b => `<block type="drone_${b.id}">${generateShadowBlocks(b)}</block>`).join('')}
