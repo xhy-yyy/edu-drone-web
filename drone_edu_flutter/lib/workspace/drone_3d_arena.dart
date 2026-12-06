@@ -264,25 +264,6 @@ class _Drone3DArenaState extends State<Drone3DArena>
     onChanged(next);
   }
 
-  void _cycleScenePreset() {
-    final onChanged = widget.onScenePresetChanged;
-    if (onChanged == null) return;
-    final next = switch (widget.scenePreset) {
-      ArenaScenePreset.openGrid => ArenaScenePreset.targetPad,
-      ArenaScenePreset.targetPad => ArenaScenePreset.obstacleCourse,
-      ArenaScenePreset.obstacleCourse => ArenaScenePreset.qrMatrix,
-      ArenaScenePreset.qrMatrix => ArenaScenePreset.openGrid,
-    };
-    onChanged(next);
-  }
-
-  String _sceneLabel() => switch (widget.scenePreset) {
-    ArenaScenePreset.openGrid => _t('标准场地', 'Open Grid'),
-    ArenaScenePreset.targetPad => _t('起降标靶', 'Target Pad'),
-    ArenaScenePreset.obstacleCourse => _t('障碍穿环', 'Rings'),
-    ArenaScenePreset.qrMatrix => _t('二维码点', 'QR Pads'),
-  };
-
   String _t(String zh, String en) => widget.zh ? zh : en;
 
   String _cameraLabel() => switch (_scene.mode) {
@@ -296,7 +277,7 @@ class _Drone3DArenaState extends State<Drone3DArena>
     final homeDist = math.sqrt(widget.x * widget.x + widget.y * widget.y);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(12),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -371,9 +352,9 @@ class _Drone3DArenaState extends State<Drone3DArena>
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.92),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFFD8E0EA)),
+                      color: Colors.white.withValues(alpha: 0.90),
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(color: const Color(0xFFCFE8F8)),
                     ),
                     child: Text(
                       widget.activeCommand != null &&
@@ -386,8 +367,8 @@ class _Drone3DArenaState extends State<Drone3DArena>
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: widget.compact ? 9.5 : 10,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF1E293B),
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF0369A1),
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -404,14 +385,18 @@ class _Drone3DArenaState extends State<Drone3DArena>
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.92),
-                          borderRadius: BorderRadius.circular(6),
+                          color: widget.simulating || widget.executing
+                              ? const Color(0xFFE0F2FE).withValues(alpha: 0.94)
+                              : widget.connected
+                              ? const Color(0xFFECFDF5).withValues(alpha: 0.94)
+                              : Colors.white.withValues(alpha: 0.88),
+                          borderRadius: BorderRadius.circular(7),
                           border: Border.all(
                             color: widget.simulating || widget.executing
-                                ? const Color(0xFFBFDBFE)
+                                ? const Color(0xFF7DD3FC)
                                 : widget.connected
-                                ? const Color(0xFFBBF7D0)
-                                : const Color(0xFFD8E0EA),
+                                ? const Color(0xFFA7F3D0)
+                                : const Color(0xFFCBD5E1),
                           ),
                         ),
                         child: Row(
@@ -424,9 +409,9 @@ class _Drone3DArenaState extends State<Drone3DArena>
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: widget.simulating || widget.executing
-                                    ? const Color(0xFF2563EB)
+                                    ? const Color(0xFF0284C7)
                                     : widget.connected
-                                    ? const Color(0xFF16A34A)
+                                    ? const Color(0xFF059669)
                                     : const Color(0xFF94A3B8),
                               ),
                             ),
@@ -434,12 +419,12 @@ class _Drone3DArenaState extends State<Drone3DArena>
                               widget.statusLabel!,
                               style: TextStyle(
                                 fontSize: widget.compact ? 9.5 : 10,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                                 color: widget.simulating || widget.executing
-                                    ? const Color(0xFF1D4ED8)
+                                    ? const Color(0xFF0284C7)
                                     : widget.connected
-                                    ? const Color(0xFF15803D)
-                                    : const Color(0xFF475569),
+                                    ? const Color(0xFF059669)
+                                    : const Color(0xFF64748B),
                               ),
                             ),
                           ],
@@ -474,15 +459,6 @@ class _Drone3DArenaState extends State<Drone3DArena>
                       label: _cameraLabel(),
                       onTap: _cycleCameraMode,
                     ),
-                    if (widget.onScenePresetChanged != null) ...[
-                      const SizedBox(width: 5),
-                      _MiniOverlayPill(
-                        icon: Icons.layers_rounded,
-                        label: _sceneLabel(),
-                        highlight: widget.scenePreset != ArenaScenePreset.openGrid,
-                        onTap: _cycleScenePreset,
-                      ),
-                    ],
                     if (!widget.executing &&
                         widget.onTimeScaleChanged != null) ...[
                       const SizedBox(width: 5),
@@ -598,18 +574,18 @@ class _MiniOverlayBtn extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: Colors.white.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(6),
+        color: Colors.white.withValues(alpha: 0.88),
+        borderRadius: BorderRadius.circular(8),
         child: InkWell(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(8),
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.all(5),
+            padding: const EdgeInsets.all(5.5),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFFD8E0EA)),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFCFE8F8)),
             ),
-            child: Icon(icon, size: 14.5, color: const Color(0xFF334155)),
+            child: Icon(icon, size: 15, color: const Color(0xFF0369A1)),
           ),
         ),
       ),
@@ -634,20 +610,20 @@ class _MiniOverlayPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: highlight
-          ? const Color(0xFFFFFBEB).withValues(alpha: 0.95)
-          : Colors.white.withValues(alpha: 0.92),
-      borderRadius: BorderRadius.circular(6),
+          ? const Color(0xFFFEF3C7).withValues(alpha: 0.94)
+          : Colors.white.withValues(alpha: 0.88),
+      borderRadius: BorderRadius.circular(7),
       child: InkWell(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(7),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 3.5),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(7),
             border: Border.all(
               color: highlight
-                  ? const Color(0xFFF59E0B)
-                  : const Color(0xFFD8E0EA),
+                  ? const Color(0xFFFCD34D)
+                  : const Color(0xFFCFE8F8),
             ),
           ),
           child: Row(
@@ -655,10 +631,10 @@ class _MiniOverlayPill extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                size: 12,
+                size: 12.5,
                 color: highlight
-                    ? const Color(0xFFB45309)
-                    : const Color(0xFF475569),
+                    ? const Color(0xFFD97706)
+                    : const Color(0xFF0284C7),
               ),
               const SizedBox(width: 4),
               Text(
@@ -668,7 +644,7 @@ class _MiniOverlayPill extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   color: highlight
                       ? const Color(0xFF92400E)
-                      : const Color(0xFF1E293B),
+                      : const Color(0xFF0F2942),
                 ),
               ),
             ],
@@ -716,23 +692,23 @@ class _Drone3DArenaPainter extends CustomPainter {
   // Shared TextPainter cache to eliminate 1,500+ HarfBuzz layouts/sec on Android CPU
   static final Map<String, TextPainter> _labelCache = {};
 
-  // Reusable Paint instances (clean matte CAD/studio palette)
+  // Reusable Paint instances (Sky Glass palette)
   static final Paint _tileLightPaint = Paint()
-    ..color = const Color(0xFFFAFBFD).withValues(alpha: 0.88);
+    ..color = Colors.white.withValues(alpha: 0.62);
   static final Paint _tileAltPaint = Paint()
-    ..color = const Color(0xFFEDF2F7).withValues(alpha: 0.84);
+    ..color = const Color(0xFFD6EEFC).withValues(alpha: 0.44);
   static final Paint _minorGridPaint = Paint()
-    ..color = const Color(0xFF94A3B8).withValues(alpha: 0.28)
+    ..color = const Color(0xFF0EA5E9).withValues(alpha: 0.17)
     ..style = PaintingStyle.stroke
-    ..strokeWidth = 0.8;
+    ..strokeWidth = 0.9;
   static final Paint _axisXPaint = Paint()
-    ..color = const Color(0xFFDC2626).withValues(alpha: 0.36)
+    ..color = const Color(0xFF0284C7).withValues(alpha: 0.46)
     ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.25;
+    ..strokeWidth = 1.45;
   static final Paint _axisYPaint = Paint()
-    ..color = const Color(0xFF16A34A).withValues(alpha: 0.36)
+    ..color = const Color(0xFF0D9488).withValues(alpha: 0.46)
     ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.25;
+    ..strokeWidth = 1.45;
 
   late _Vec3 _camPos;
   late _Vec3 _camForward;
@@ -825,7 +801,7 @@ class _Drone3DArenaPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     _setupCamera(size);
 
-    // 1. Neutral Architectural Studio Backdrop (crisp light slate, zero candy cyan-mint glow)
+    // 1. Bright Open-Sky Horizon Atmosphere
     final bgRect = Offset.zero & size;
     canvas.drawRect(
       bgRect,
@@ -833,12 +809,12 @@ class _Drone3DArenaPainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: [0.0, 0.44, 0.72, 1.0],
+          stops: [0.0, 0.42, 0.68, 1.0],
           colors: [
-            Color(0xFFE6ECF2),
-            Color(0xFFF3F6F9),
-            Color(0xFFF8FAFC),
-            Color(0xFFEDF1F5),
+            Color(0xFFC2E7FD),
+            Color(0xFFE3F4FF),
+            Color(0xFFF3FBFF),
+            Color(0xFFE9FBF4),
           ],
         ).createShader(bgRect),
     );
@@ -1207,7 +1183,7 @@ class _Drone3DArenaPainter extends CustomPainter {
           canvas,
           label,
           p.screen + const Offset(3, -5),
-          const Color(0xA6475569),
+          const Color(0x9E0369A1),
           8.5,
         );
       }
@@ -1215,39 +1191,25 @@ class _Drone3DArenaPainter extends CustomPainter {
   }
 
   void _drawHomeOriginLandmark(Canvas canvas) {
-    // Matte architectural landing pad with technical outer ring & H stencil
-    _draw3DCircle(
-      canvas,
-      const _Vec3(0, 0, 0.003),
-      0.44,
-      fill: const Color(0xDDE2E8F0),
-      stroke: const Color(0xFF64748B),
-      strokeWidth: 1.4,
-    );
     _draw3DCircle(
       canvas,
       const _Vec3(0, 0, 0.004),
-      0.34,
-      fill: const Color(0xFFF8FAFC),
-      stroke: const Color(0xFF94A3B8),
-      strokeWidth: 0.9,
+      0.42,
+      fill: const Color(0x61BAE6FD),
+      stroke: const Color(0xD90EA5E9),
+      strokeWidth: 1.5,
     );
-    // Subtle front-direction (+Y) chevron tick on the pad rim
-    final pNorth = _project(const _Vec3(0, 0.41, 0.005));
-    final pNorthL = _project(const _Vec3(-0.045, 0.35, 0.005));
-    final pNorthR = _project(const _Vec3(0.045, 0.35, 0.005));
-    if (pNorth != null && pNorthL != null && pNorthR != null) {
-      final northTri = Path()
-        ..moveTo(pNorth.screen.dx, pNorth.screen.dy)
-        ..lineTo(pNorthL.screen.dx, pNorthL.screen.dy)
-        ..lineTo(pNorthR.screen.dx, pNorthR.screen.dy)
-        ..close();
-      canvas.drawPath(northTri, Paint()..color = const Color(0xFFEA580C));
-    }
+    _draw3DCircle(
+      canvas,
+      const _Vec3(0, 0, 0.005),
+      0.26,
+      stroke: const Color(0xB314B8A6),
+      strokeWidth: 1.1,
+    );
 
     final hPaint = Paint()
-      ..color = const Color(0xFF475569)
-      ..strokeWidth = 1.9
+      ..color = const Color(0xC70284C7)
+      ..strokeWidth = 1.8
       ..strokeCap = StrokeCap.round;
     void line3d(_Vec3 a, _Vec3 b) {
       final pa = _project(a), pb = _project(b);
@@ -1267,18 +1229,18 @@ class _Drone3DArenaPainter extends CustomPainter {
         pb.screen,
         pt.screen,
         Paint()
-          ..color = const Color(0x8894A3B8)
-          ..strokeWidth = 1.15,
+          ..color = const Color(0x6B0EA5E9)
+          ..strokeWidth = 1.4,
       );
       for (final hz in [1.0, 2.0, 3.0]) {
         final pm = _project(_Vec3(poleX, poleY, hz));
         if (pm != null) {
-          canvas.drawCircle(pm.screen, 2.0, Paint()..color = const Color(0xFF64748B));
+          canvas.drawCircle(pm.screen, 2.2, Paint()..color = const Color(0xBF0284C7));
           _drawCachedLabel(
             canvas,
             '${hz.toStringAsFixed(0)}m',
             pm.screen + const Offset(5, -5),
-            const Color(0xFF64748B),
+            const Color(0xCC0284C7),
             8.5,
           );
         }
@@ -1294,8 +1256,8 @@ class _Drone3DArenaPainter extends CustomPainter {
           pHome.screen,
           pDroneG.screen,
           Paint()
-            ..color = const Color(0x6664748B)
-            ..strokeWidth = 1.1,
+            ..color = const Color(0x4D14B8A6)
+            ..strokeWidth = 1.2,
         );
       }
     }
@@ -1338,9 +1300,9 @@ class _Drone3DArenaPainter extends CustomPainter {
       canvas.drawPath(
         groundPath,
         Paint()
-          ..color = const Color(0x3864748B)
+          ..color = const Color(0x400EA5E9)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4
+          ..strokeWidth = 1.6
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
@@ -1349,18 +1311,18 @@ class _Drone3DArenaPainter extends CustomPainter {
       canvas.drawPath(
         airPath,
         Paint()
-          ..color = const Color(0x2E2563EB)
+          ..color = const Color(0x4D38BDF8)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 4.2
+          ..strokeWidth = 5.0
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
       canvas.drawPath(
         airPath,
         Paint()
-          ..color = const Color(0xFF2563EB)
+          ..color = const Color(0xFF0284C7)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0
+          ..strokeWidth = 2.2
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
@@ -1412,27 +1374,22 @@ class _Drone3DArenaPainter extends CustomPainter {
         laserPath,
         Paint()
           ..color = scene.activeLink
-              ? const Color(0xB8DC2626)
-              : const Color(0x8864748B)
+              ? const Color(0xD10EA5E9)
+              : const Color(0x9994A3B8)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2,
+          ..strokeWidth = 1.5,
       );
       _draw3DCircle(
         canvas,
         groundCenter,
-        0.085,
-        stroke: scene.activeLink
-            ? const Color(0x99DC2626)
-            : const Color(0x8864748B),
-        strokeWidth: 1.0,
+        0.10,
+        stroke: const Color(0xB80EA5E9),
+        strokeWidth: 1.2,
       );
       canvas.drawCircle(
         pg.screen,
-        2.3,
-        Paint()
-          ..color = scene.activeLink
-              ? const Color(0xFFDC2626)
-              : const Color(0xFF64748B),
+        2.6,
+        Paint()..color = const Color(0xFF0EA5E9),
       );
     }
   }
@@ -1712,10 +1669,10 @@ class _Drone3DArenaPainter extends CustomPainter {
           final isNoseAccent = m.isFront && sinA > 0.25;
           final segDepth = (t0.depth + t1.depth + b0.depth + b1.depth) * 0.25;
           final wallColor = isNoseAccent
-              ? const Color(0xFFEA580C)
+              ? const Color(0xFF0284C7)
               : const Color(0xFF334155);
           final rimColor = isNoseAccent
-              ? const Color(0xFFFB923C)
+              ? const Color(0xFF38BDF8)
               : const Color(0xFF64748B);
           drawables.add((segDepth, () {
             final wall = Path()
@@ -1920,7 +1877,7 @@ class _Drone3DArenaPainter extends CustomPainter {
       }));
     }
 
-    // Sleek flat forward heading chevron ahead of nose (clean CAD directional triangle)
+    // Sleek flat forward heading chevron ahead of nose (Sky Glass accent)
     final chevTip = _project(_droneToWorld(_Vec3(0, 0.255 * s, zDeck)));
     final chevL = _project(_droneToWorld(_Vec3(-0.036 * s, 0.195 * s, zDeck)));
     final chevR = _project(_droneToWorld(_Vec3(0.036 * s, 0.195 * s, zDeck)));
@@ -1931,7 +1888,7 @@ class _Drone3DArenaPainter extends CustomPainter {
           ..lineTo(chevL.screen.dx, chevL.screen.dy)
           ..lineTo(chevR.screen.dx, chevR.screen.dy)
           ..close();
-        canvas.drawPath(tri, Paint()..color = const Color(0xCCEA580C));
+        canvas.drawPath(tri, Paint()..color = const Color(0xCC0284C7));
       }));
     }
 
@@ -2081,7 +2038,7 @@ class _Drone3DArenaPainter extends CustomPainter {
             proj[2]!.screen,
             proj[3]!.screen,
             Paint()
-              ..color = const Color(0xFFEA580C)
+              ..color = const Color(0xFF0EA5E9)
               ..strokeWidth = 1.6
               ..strokeCap = StrokeCap.round,
           );
@@ -2158,13 +2115,13 @@ class _Drone3DArenaPainter extends CustomPainter {
       Offset(x, top),
       Offset(x, bottom),
       Paint()
-        ..color = const Color(0xFFCBD5E1)
-        ..strokeWidth = 1.8
+        ..color = const Color(0xB37DD3FC)
+        ..strokeWidth = 2.0
         ..strokeCap = StrokeCap.round,
     );
     // Ruler ticks at 0m, 1m, 2m, 3m
     final tickPaint = Paint()
-      ..color = const Color(0xFF94A3B8)
+      ..color = const Color(0x990284C7)
       ..strokeWidth = 1.0;
     for (var i = 0; i <= 3; i++) {
       final ty = bottom - (i / 3.0) * (bottom - top);
@@ -2174,18 +2131,18 @@ class _Drone3DArenaPainter extends CustomPainter {
       Offset(x, markerY),
       Offset(x, bottom),
       Paint()
-        ..color = const Color(0xFF2563EB)
-        ..strokeWidth = 2.2
+        ..color = const Color(0xFF0EA5E9)
+        ..strokeWidth = 2.6
         ..strokeCap = StrokeCap.round,
     );
     canvas.drawCircle(
       Offset(x, markerY),
-      3.2,
-      Paint()..color = const Color(0xFF0F172A),
+      3.5,
+      Paint()..color = const Color(0xFF0284C7),
     );
     canvas.drawCircle(
       Offset(x, markerY),
-      1.3,
+      1.5,
       Paint()..color = Colors.white,
     );
   }

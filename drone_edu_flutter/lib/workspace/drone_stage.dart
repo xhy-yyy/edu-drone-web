@@ -136,14 +136,14 @@ class DroneTelemetryStage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Live 60fps 3D Flight Studio Viewport (single clean hairline frame, zero nested gradient boxes)
+        // Live 60fps 3D Flight Arena viewport (clean single border, larger view)
         SizedBox(
-          height: compact ? 162 : 216,
+          height: compact ? 160 : 210,
           width: double.infinity,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFD8E0EA), width: 1.0),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFCFE8F8), width: 1.0),
             ),
             child: Drone3DArena(
               x: x,
@@ -174,13 +174,13 @@ class DroneTelemetryStage extends StatelessWidget {
           ),
         ),
         SizedBox(height: compact ? 6 : 8),
-        // Unified Telemetry Instrument Strip (X / Y / Heading)
+        // Unified Telemetry Strip matching Sky Glass palette
         Container(
-          padding: EdgeInsets.symmetric(vertical: compact ? 5 : 6),
+          padding: EdgeInsets.symmetric(vertical: compact ? 4.5 : 5.5),
           decoration: BoxDecoration(
-            color: const Color(0xFFF8FAFC),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            color: const Color(0xFFF4FAFF),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: const Color(0xFFD6ECFA)),
           ),
           child: IntrinsicHeight(
             child: Row(
@@ -195,7 +195,7 @@ class DroneTelemetryStage extends StatelessWidget {
                 const VerticalDivider(
                   width: 1,
                   thickness: 1,
-                  color: Color(0xFFE2E8F0),
+                  color: Color(0xFFD6ECFA),
                 ),
                 Expanded(
                   child: _MetricCell(
@@ -207,7 +207,7 @@ class DroneTelemetryStage extends StatelessWidget {
                 const VerticalDivider(
                   width: 1,
                   thickness: 1,
-                  color: Color(0xFFE2E8F0),
+                  color: Color(0xFFD6ECFA),
                 ),
                 Expanded(
                   child: _MetricCell(
@@ -250,20 +250,20 @@ class _MetricCell extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 9.5,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: Color(0xFF64748B),
               letterSpacing: 0.2,
             ),
           ),
-          const SizedBox(height: 1.5),
+          const SizedBox(height: 1),
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: compact ? 11.5 : 12.5,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFF0F172A),
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF0F2942),
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -273,7 +273,7 @@ class _MetricCell extends StatelessWidget {
   }
 }
 
-/// Clean solid engineering indicator bar for each active sensor block.
+/// Sky-to-mint gradient metric bar for each active sensor block.
 class SensorMetricTile extends StatelessWidget {
   const SensorMetricTile({
     super.key,
@@ -288,15 +288,20 @@ class SensorMetricTile extends StatelessWidget {
   final num value;
   final String unit;
 
-  Color get _barColor => switch (sensorKey) {
+  List<Color> get _gradientColors => switch (sensorKey) {
     'voltage' =>
       value > 0 && value < 3.60
-          ? const Color(0xFFDC2626)
-          : const Color(0xFF16A34A),
-    'pressureAltitude' || 'laserHeight' || 'obstacleLaser' =>
-      const Color(0xFF2563EB),
-    'opticalFlowX' || 'opticalFlowY' => const Color(0xFF0D9488),
-    _ => const Color(0xFF475569),
+          ? const [Color(0xFFF43F5E), Color(0xFFE11D48)]
+          : const [Color(0xFF0EA5E9), Color(0xFF2DD4BF)],
+    'pressureAltitude' || 'laserHeight' || 'obstacleLaser' => const [
+      Color(0xFF0284C7),
+      Color(0xFF2DD4BF),
+    ],
+    'opticalFlowX' || 'opticalFlowY' => const [
+      Color(0xFF14B8A6),
+      Color(0xFF22C55E),
+    ],
+    _ => const [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
   };
 
   double get _progress {
@@ -313,8 +318,9 @@ class SensorMetricTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = _gradientColors;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 9),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -324,7 +330,7 @@ class SensorMetricTile extends StatelessWidget {
                 child: Text(
                   name,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF475569),
                   ),
@@ -333,28 +339,28 @@ class SensorMetricTile extends StatelessWidget {
               Text(
                 '${value.toStringAsFixed(2)} $unit'.trim(),
                 style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF0F172A),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF0F2942),
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 5),
           Container(
-            height: 4.5,
+            height: 6.5,
             decoration: BoxDecoration(
-              color: const Color(0xFFE9EEF4),
-              borderRadius: BorderRadius.circular(3),
+              color: const Color(0xFFE0F2FE),
+              borderRadius: BorderRadius.circular(999),
             ),
             child: FractionallySizedBox(
               alignment: Alignment.centerLeft,
-              widthFactor: _progress.clamp(0.03, 1.0),
+              widthFactor: _progress.clamp(0.04, 1.0),
               child: Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(3),
-                  color: _barColor,
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: LinearGradient(colors: colors),
                 ),
               ),
             ),

@@ -2972,13 +2972,16 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
                         backgroundColor: controller.executing
-                            ? const Color(0xFF1D4ED8)
-                            : const Color(0xFF2563EB),
+                            ? const Color(0xFF0284C7)
+                            : const Color(0xFF0EA5E9),
                         disabledBackgroundColor: const Color(0xFFCBD5E1),
                         foregroundColor: Colors.white,
-                        elevation: 0,
+                        elevation: connected ? 2 : 0,
+                        shadowColor: const Color(
+                          0xFF0EA5E9,
+                        ).withValues(alpha: 0.4),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(11),
                         ),
                         padding: EdgeInsets.symmetric(
                           vertical: tight ? 9 : 11,
@@ -2996,7 +2999,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                             ? text('停止程序', 'Stop program')
                             : text('开始运行', 'Run program'),
                         style: TextStyle(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                           fontSize: tight ? 12.5 : 13.5,
                         ),
                       ),
@@ -3008,18 +3011,18 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         backgroundColor: connected
-                            ? const Color(0xFFDC2626)
-                            : const Color(0xFFF8FAFC),
+                            ? const Color(0xFFEF4444)
+                            : Colors.white.withValues(alpha: 0.7),
                         foregroundColor: connected
                             ? Colors.white
                             : const Color(0xFF94A3B8),
                         side: BorderSide(
                           color: connected
-                              ? const Color(0xFFDC2626)
+                              ? const Color(0xFFEF4444)
                               : const Color(0xFFE2E8F0),
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(11),
                         ),
                         padding: EdgeInsets.symmetric(
                           vertical: tight ? 9 : 11,
@@ -3039,7 +3042,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                           fontSize: tight ? 12.5 : 13.5,
                         ),
                       ),
@@ -3056,16 +3059,16 @@ class _WorkspacePageState extends State<WorkspacePage> {
                       style: FilledButton.styleFrom(
                         backgroundColor: controller.simulating
                             ? const Color(0xFFFEF3C7)
-                            : const Color(0xFFF1F5F9),
+                            : const Color(0xFFE0F2FE),
                         foregroundColor: controller.simulating
                             ? const Color(0xFFB45309)
-                            : const Color(0xFF1E293B),
+                            : const Color(0xFF0369A1),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(10),
                           side: BorderSide(
                             color: controller.simulating
-                                ? const Color(0xFFF59E0B)
-                                : const Color(0xFFCBD5E1),
+                                ? const Color(0xFFFCD34D)
+                                : const Color(0xFFBAE6FD),
                           ),
                         ),
                         padding: EdgeInsets.symmetric(
@@ -3106,11 +3109,11 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     flex: 6,
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF334155),
-                        backgroundColor: Colors.white,
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
+                        foregroundColor: const Color(0xFF0369A1),
+                        backgroundColor: Colors.white.withValues(alpha: 0.88),
+                        side: const BorderSide(color: Color(0xFFBAE6FD)),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         padding: EdgeInsets.symmetric(
                           horizontal: 8,
@@ -4125,7 +4128,7 @@ class _SkyBackdrop extends StatelessWidget {
 class _GlassSurface extends StatelessWidget {
   const _GlassSurface({
     required this.child,
-    this.borderRadius = 12,
+    this.borderRadius = 16,
     this.padding = const EdgeInsets.all(12),
   });
 
@@ -4138,16 +4141,23 @@ class _GlassSurface extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
-        color: Colors.white,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.88),
+            const Color(0xFFF4FAFF).withValues(alpha: 0.82),
+          ],
+        ),
         border: Border.all(
-          color: const Color(0xFFDDE4EE),
-          width: 1.0,
+          color: Colors.white.withValues(alpha: 0.96),
+          width: 1.4,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.045),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: const Color(0xFF0E74B8).withValues(alpha: 0.10),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
@@ -4175,10 +4185,10 @@ class _GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: compact ? 8 : 10),
+    padding: EdgeInsets.only(bottom: compact ? 8 : 11),
     child: _GlassSurface(
-      borderRadius: compact ? 10 : 12,
-      padding: EdgeInsets.all(compact ? 10 : 12),
+      borderRadius: compact ? 13 : 16,
+      padding: EdgeInsets.all(compact ? 10 : 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -4188,20 +4198,17 @@ class _GlassCard extends StatelessWidget {
                 width: compact ? 22 : 24,
                 height: compact ? 22 : 24,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  color: const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(7),
                 ),
-                child: Icon(icon, size: compact ? 13.5 : 14.5, color: const Color(0xFF334155)),
+                child: Icon(icon, size: compact ? 13.5 : 15, color: accent),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   heading,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontSize: compact ? 13 : 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF0F172A),
+                    fontSize: compact ? 13 : 14,
                   ),
                 ),
               ),
@@ -4227,9 +4234,9 @@ class _TelemetryChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFD6ECFA)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

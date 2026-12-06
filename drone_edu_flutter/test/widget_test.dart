@@ -328,11 +328,8 @@ void main() {
       expect(invoked, contains(('step', null)));
       expect(invoked, contains(('keyPress', ' ')));
 
-      // 3D arena preset switcher cycles cleanly
-      expect(find.text('标准场地'), findsOneWidget);
-      await tester.tap(find.text('标准场地'));
-      await tester.pump();
-      expect(find.text('起降标靶'), findsOneWidget);
+      // 3D arena scene preset button has been removed for a cleaner toolbar
+      expect(find.text('标准场地'), findsNothing);
 
       // Bluetooth last-device reconnect card
       await tester.tap(find.text('蓝牙 · 未连接'));
