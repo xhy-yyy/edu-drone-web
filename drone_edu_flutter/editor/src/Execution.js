@@ -380,6 +380,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       case 'fly_direction': return 0x23;
       case 'fly_waypoint_3d': return 0x24;
       case 'rotate_drone': return 0x25;
+      case 'flip_drone': return 0x29;
       case 'unlock_drone': return 0x2B;
       case 'set_flight_speed': return 0x28;
       case 'take_photo_save_c_drive': return 0x2C;
@@ -412,6 +413,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       case 0x23: return '移动';
       case 0x24: return '三轴航点';
       case 0x25: return '旋转';
+      case 0x29: return '空中翻滚';
       case 0x2B: return '解锁';
       case 0x28: return '设置飞行速度';
       case 0x2C: return '拍照';
@@ -662,6 +664,15 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
               const waiter = responseWaitQueue.get(currentId);
               waiter.resolve();
             }, 15000);
+          } else if (blockId === 'flip_drone') {
+            showStatus('飞控已收到翻滚指令(0x29 0x00)，等待翻滚与回平完成(0x01)...', 'info');
+            stage2Timer = setTimeout(() => {
+              if (!responseWaitQueue.has(currentId)) return;
+              const waiter = responseWaitQueue.get(currentId);
+              waiter.reject(
+                new Error('未收到翻滚完成信号(0x29 0x01)：请确认飞控已刷入后空翻实验固件，且高度≥140cm、电量≥3.85V'),
+              );
+            }, 5000);
           }
         },
         isTwoStage: true

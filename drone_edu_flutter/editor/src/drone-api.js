@@ -153,6 +153,17 @@ export async function rotateDrone(direction, angleDegrees) {
   return sendBluetoothData(data, `旋转指令 - 方向: ${direction === 'clockwise' ? '顺时针' : '逆时针'}, 角度: ${ang}°`);
 }
 
+// 后空翻实验固件扩展指令 0x29 (PZStudio_Flip)：0x01后空翻 / 0x02前空翻 / 0x03左空翻 / 0x04右空翻
+export async function flipDrone(direction = 'back') {
+  const dirMap = { back: 0x01, '01': 0x01, front: 0x02, '02': 0x02, left: 0x03, '03': 0x03, right: 0x04, '04': 0x04 };
+  const dirByte = dirMap[String(direction)] ?? 0x01;
+  const data = new Uint8Array(16);
+  data.set([0xAA, 0xFA, 0x29, dirByte, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data[15] = calculateChecksum(data);
+  const labels = { 1: '后空翻', 2: '前空翻', 3: '左空翻', 4: '右空翻' };
+  return sendBluetoothData(data, `空中翻滚(0x29) - ${labels[dirByte] || '后空翻'}`);
+}
+
 // 修复：解锁怠速指令 - 确保16字节格式和正确的校验码
 export async function unlockDrone() {
   const data = new Uint8Array(16);

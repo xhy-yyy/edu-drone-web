@@ -867,6 +867,68 @@ export function createSimulator(state, editor, showStatus, update) {
           });
           break;
         }
+        case 'flip_drone': {
+          const dir = String(params.DIRECTION || 'back');
+          const dirLabelZh = { back: '后空翻', front: '前空翻', left: '左空翻', right: '右空翻' }[dir] || '后空翻';
+          const dirLabelEn = { back: 'Backflip', front: 'Frontflip', left: 'Left Flip', right: 'Right Flip' }[dir] || 'Backflip';
+          if (alt < 1.2) {
+            showStatus(
+              isZh
+                ? `[1:1模拟] 提示：当前高度 ${(alt * 100).toFixed(0)}cm 偏低，真机实验固件要求 ≥140cm 才允许${dirLabelZh}`
+                : `[1:1 Sim] Note: altitude ${(alt * 100).toFixed(0)}cm < 140cm (firmware gate)`,
+              'warning',
+            );
+          } else {
+            showStatus(
+              isZh ? `[1:1模拟] 执行 ${dirLabelZh} (0x29)` : `[1:1 Sim] ${dirLabelEn} (0x29)`,
+              'info',
+            );
+          }
+          activeCommand = isZh ? `${dirLabelZh} (0x29)` : `${dirLabelEn} (0x29)`;
+          const baseAlt = alt;
+          const boostAlt = Math.min(FW.MAX_HEIGHT_M, baseAlt + 0.18);
+          // 阶段 1：弹起拉高 0.15s
+          await runLinearProfile({
+            distance: Math.max(0.05, boostAlt - baseAlt),
+            maxSpeed: 1.5,
+            accel: 8.0,
+            signal: run.signal,
+            onStep: (frac, v) => {
+              const curZ = baseAlt + (boostAlt - baseAlt) * frac;
+              updateSimData({ laserHeight: curZ, pressureAltitude: curZ, simSpeed: v });
+            },
+          });
+          // 阶段 2 & 3：360° 真 3D 翻滚 + 回平接住下坠
+          const isPitch = dir === 'back' || dir === 'front';
+          const spinSign = (dir === 'back' || dir === 'left') ? -1 : 1;
+          await runLinearProfile({
+            distance: 360,
+            maxSpeed: 820,
+            accel: 3600,
+            signal: run.signal,
+            onStep: (frac) => {
+              const deg = spinSign * 360 * frac;
+              const curZ = Math.max(0.25, boostAlt - 0.18 * Math.sin(frac * Math.PI * 0.5));
+              updateSimData({
+                laserHeight: curZ,
+                pressureAltitude: curZ,
+                simPitch: isPitch ? deg : 0,
+                simRoll: isPitch ? 0 : deg,
+                simSpeed: 0.4,
+              });
+            },
+          });
+          alt = baseAlt;
+          updateSimData({
+            laserHeight: baseAlt,
+            pressureAltitude: baseAlt,
+            simPitch: 0,
+            simRoll: 0,
+            simSpeed: 0,
+          });
+          await sleepSimSeconds(0.25, run.signal);
+          break;
+        }
         case 'wait': {
           const sec = Math.max(0, Number(params.DURATION) || 0);
           activeCommand = isZh ? `悬停 ${sec}s` : `Hover ${sec}s`;

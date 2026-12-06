@@ -148,6 +148,17 @@ const List<BlockGuideItem> kBlockGuideItems = [
   ),
   BlockGuideItem(
     category: 'testing',
+    nameZh: '空中翻滚 (0x29)（测试中）',
+    nameEn: 'Aerial Flip (0x29) (Testing)',
+    paramsZh: '方向（后空翻/前空翻/左空翻/右空翻）',
+    paramsEn: 'Direction (Back/Front/Left/Right)',
+    rangeZh: '需刷入后空翻实验固件 · 高度 140–250 cm · 电压 ≥ 3.85 V',
+    rangeEn: 'Requires experimental flip firmware · Alt 140–250 cm · Batt >= 3.85 V',
+    tipZh: '发送 0x29 翻滚指令（默认 0x01 后空翻）：真机必须刷入「06_后空翻实验固件」并在软垫上方试飞；原厂固件将忽略该指令；3D 模拟可直接预览 360° 翻滚。',
+    tipEn: 'Sends 0x29 flip command (default 0x01 backflip); requires experimental firmware on hardware, works directly in 3D sim.',
+  ),
+  BlockGuideItem(
+    category: 'testing',
     nameZh: '定点当前标签 / 位置高度（测试中）',
     nameEn: 'Fixed Point Tag / Position Height (Testing)',
     paramsZh: '目标高度 (cm)',
