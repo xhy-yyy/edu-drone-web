@@ -297,8 +297,8 @@ export const TEMPLATE_WORKSPACES = {
   },
 
   stunt_key_stage: {
-    zh: '键盘一键特技秀（1–5 键触发）',
-    en: 'Keyboard Stunt Stage (Keys 1–5)',
+    zh: '键盘一键特技秀（1–7 键触发）',
+    en: 'Keyboard Stunt Stage (Keys 1–7)',
     state: workspaceState([
       stack(
         40,
@@ -326,32 +326,50 @@ export const TEMPLATE_WORKSPACES = {
         }),
       ),
       stack(
-        390,
-        30,
+        40,
+        490,
         blk('drone_when_key_pressed', { fields: { KEY: '3' } }),
         blk('drone_stunt_wave', {
           inputs: { DISTANCE: num(120), HEIGHT: num(30) },
         }),
       ),
       stack(
-        390,
-        165,
+        430,
+        30,
         blk('drone_when_key_pressed', { fields: { KEY: '4' } }),
         blk('drone_stunt_diamond', {
           inputs: { SIZE: num(60) },
         }),
       ),
       stack(
-        390,
-        300,
+        430,
+        165,
         blk('drone_when_key_pressed', { fields: { KEY: '5' } }),
         blk('drone_stunt_spin_show', {
           inputs: { TURNS: num(2) },
         }),
       ),
       stack(
-        390,
+        430,
+        300,
+        blk('drone_when_key_pressed', { fields: { KEY: '6' } }),
+        blk('drone_stunt_helix', {
+          fields: { DIRECTION: 'up' },
+          inputs: { RADIUS: num(50), HEIGHT: num(50) },
+        }),
+      ),
+      stack(
+        430,
         435,
+        blk('drone_when_key_pressed', { fields: { KEY: '7' } }),
+        blk('drone_stunt_helix', {
+          fields: { DIRECTION: 'down' },
+          inputs: { RADIUS: num(50), HEIGHT: num(50) },
+        }),
+      ),
+      stack(
+        430,
+        570,
         blk('drone_when_key_pressed', { fields: { KEY: 'a' } }),
         land(30),
       ),

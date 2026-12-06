@@ -1099,13 +1099,13 @@ class _WorkspacePageState extends State<WorkspacePage> {
       (
         id: 'stunt_key_stage',
         category: 'stunt',
-        tag: text('1–5 键触发', 'Keys 1–5'),
+        tag: text('1–7 键触发', 'Keys 1–7'),
         icon: Icons.sports_esports_rounded,
         accent: const Color(0xFFEC4899),
-        title: text('键盘一键特技秀（1–5 键触发）', 'Keyboard Stunt Stage (Keys 1–5)'),
+        title: text('键盘一键特技秀（1–7 键触发）', 'Keyboard Stunt Stage (Keys 1–7)'),
         desc: text(
-          '空格起飞，按数字键 1–5 随时一键表演绕圆、8 字、波浪、菱形与炫彩陀螺，按 A 降落。',
-          'Space to take off, keys 1–5 trigger individual stunts on demand, A to land.',
+          '空格起飞，按 1–7 分别一键表演绕圆、8 字、波浪、菱形、炫彩陀螺、螺旋上升与螺旋下降，按 A 降落。',
+          'Space to take off, keys 1–7 trigger circle, fig-8, wave, diamond, spin, helix up/down, A to land.',
         ),
       ),
       (
