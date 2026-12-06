@@ -39,7 +39,35 @@
       animation: eduSpin 0.85s linear infinite;
     }
     @keyframes eduSpin { to { transform: rotate(360deg); } }
-    #edu-blockly-editor { position: relative; background: #FAFDFF; }
+    #edu-blockly-editor {
+      position: relative;
+      background: #FAFDFF;
+      touch-action: none;
+      overscroll-behavior: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    #edu-blockly-editor .blocklySvg,
+    #edu-blockly-editor .blocklyBlockCanvas,
+    #edu-blockly-editor .blocklyDraggable {
+      touch-action: none !important;
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
+    .blocklyDragging {
+      cursor: grabbing !important;
+      will-change: transform;
+      filter: drop-shadow(0 8px 16px rgba(15, 41, 66, 0.22));
+    }
+    body.edu-blockly-dragging {
+      cursor: grabbing !important;
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
+    body.edu-blockly-dragging flt-glass-pane {
+      pointer-events: none !important;
+    }
     #edu-blockly-editor.edu-pointer-blocked,
     #edu-blockly-editor.edu-pointer-blocked * {
       pointer-events: none !important;

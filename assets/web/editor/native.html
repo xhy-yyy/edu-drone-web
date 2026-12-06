@@ -81,6 +81,21 @@
       stroke: #0EA5E9 !important;
       stroke-width: 3px !important;
     }
+    .blocklySvg,
+    .blocklyBlockCanvas,
+    .blocklyDraggable {
+      touch-action: none !important;
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
+    .blocklyDragging {
+      cursor: grabbing !important;
+      will-change: transform;
+      filter: drop-shadow(0 8px 16px rgba(15, 41, 66, 0.22));
+    }
+    body.edu-blockly-dragging {
+      cursor: grabbing !important;
+    }
 
     /* Compact Android phone optimization (portrait & landscape) */
     @media (max-height: 480px), (max-width: 560px) {
