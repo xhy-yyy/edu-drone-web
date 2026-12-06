@@ -78,22 +78,24 @@ export async function sendRawBluetoothData(data) {
 // ---          无人机指令函数 (恢复为你原始的、正确的命名)        ---
 // ===================================================================
 
-// 修复：起飞指令 - 高度2字节在字节3-4位置
+// 适配飞控 M35_Auto1.cpp:56,664 — 室内起飞安全高度钳位 20–300cm（防止 0 或超限高撞顶）
 export async function takeOff(heightCm) {
-  const h = clampUint16(heightCm, 100);
+  const raw = Number(heightCm);
+  const h = Number.isFinite(raw) ? Math.max(20, Math.min(300, Math.round(raw))) : 100;
   const data = new Uint8Array(16);
   data.set([0xAA, 0xFA, 0x22, (h >> 8) & 0xFF, h & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
   return sendBluetoothData(data, `起飞指令 - 高度: ${h}cm`);
 }
 
-// 修复：降落指令 - 只支持普通降落，速度2字节在字节3-4位置
+// 适配飞控 M35_Auto1.cpp:740 — 降落速度钳位 10–100cm/s（禁止 0 导致空中死悬停不降落）
 export async function landDrone(speed = 30) {
-  const s = clampUint16(speed, 30);
+  const raw = Number(speed);
+  const s = Number.isFinite(raw) ? Math.max(10, Math.min(100, Math.round(raw))) : 30;
   const data = new Uint8Array(16);
   data.set([0xAA, 0xFA, 0x2F, (s >> 8) & 0xFF, s & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `普通降落指令 - 速度: ${s}`);
+  return sendBluetoothData(data, `普通降落指令 - 速度: ${s}cm/s`);
 }
 
 // 新增：急停指令 - 使用正确的0xF4命令码
@@ -154,13 +156,14 @@ export async function wait(DURATION) {
 // ===================================================================
 
 
-// 修复：设置飞行速度指令 - 速度2字节在字节3-4位置
+// 适配飞控 pzstudio_unpack.cpp:420 — 飞行速度钳位 5–100cm/s（防止 0 导致水平移动卡死）
 export async function setFlightSpeed(speed) {
-  const s = clampUint16(speed, 30);
+  const raw = Number(speed);
+  const s = Number.isFinite(raw) ? Math.max(5, Math.min(100, Math.round(raw))) : 30;
   const data = new Uint8Array(16);
   data.set([0xAA, 0xFA, 0x28, (s >> 8) & 0xFF, s & 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
   data[15] = calculateChecksum(data);
-  return sendBluetoothData(data, `设置飞行速度 - 速度: ${s}`);
+  return sendBluetoothData(data, `设置飞行速度 - 速度: ${s}cm/s`);
 }
 
 // 新增：时间飞行指令 - 按时间飞行（*0.01秒）

@@ -85,6 +85,10 @@ test('PZ Bluetooth uses the original flight command frames and cleans up disconn
   await protocol.fixedPointCurrentPositionHeight(150.0); // big-endian float32
   await protocol.setAircraftLightRgb(255, 128, 0); // scaled 0-255 -> firmware 0-100%
   await protocol.setAircraftLightRgb(300, -10, 64); // clamped & scaled
+  await protocol.takeOff(500); // clamped to indoor max 300cm
+  await protocol.takeOff(5); // clamped to safe min 20cm
+  await protocol.landDrone(0); // clamped to safe min 10cm/s
+  await protocol.setFlightSpeed(0); // clamped to safe min 5cm/s
   const beFloat = v => {
     const b = new ArrayBuffer(4);
     new DataView(b).setFloat32(0, v, false);
@@ -99,6 +103,10 @@ test('PZ Bluetooth uses the original flight command frames and cleans up disconn
     packet(0xa8, [...beFloat(150.0)]),
     packet(0x26, [0x14, 0, 0, 100, 50, 0]),
     packet(0x26, [0x14, 0, 0, 100, 0, 25]),
+    packet(0x22, [0x01, 0x2c]),
+    packet(0x22, [0x00, 0x14]),
+    packet(0x2f, [0x00, 0x0a]),
+    packet(0x28, [0x00, 0x05]),
   ]);
 
   characteristic.dispatchEvent(new Event('characteristicvaluechanged'));

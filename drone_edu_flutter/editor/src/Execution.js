@@ -411,10 +411,13 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   function needsTwoStageResponse(blockId) {
     // 适配固件 acfly-edu(slow)_20250606_test：
     // - unlock_drone 在 pzstudio_unpack.cpp:206 回 0x00（收到），在 Modes.cpp:865 通过 runPreflightCheck 后才回 0x01（真正解锁进入 Mode 35）
-    // - 拍照/降落/急停按单阶段处理（急停在未解锁时不会触发 Modes.cpp:871 的 0x01）
+    // - land_drone 在已解锁/飞行中时，由 Modes.cpp:872 在真正触地关电机+3s 冷却后回 0x01，须等两阶段；地面未解锁时单阶段放行
+    // - 拍照/急停按单阶段处理（急停在未解锁时不会触发 Modes.cpp:871 的 0x01）
+    if (blockId === 'land_drone') {
+      return Boolean(flightStatus.isArmed || flightStatus.isFlying || realPose.alt >= 0.06);
+    }
     const excludedCommands = [
       'take_photo_save_c_drive',
-      'land_drone',
       'emergency_stop',
     ];
     if (excludedCommands.includes(blockId)) {
@@ -623,6 +626,14 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
                 ),
               );
             }, 5000);
+          } else if (blockId === 'land_drone') {
+            showStatus('飞控已收到降落指令(0x00)，正在平稳降落并等待上锁确认(0x01)...', 'info');
+            // 兜底保护：若飞控本已上锁未在 Mode 35 中，最多等待 15s 自动结束，避免死等
+            stage2Timer = setTimeout(() => {
+              if (!responseWaitQueue.has(currentId)) return;
+              const waiter = responseWaitQueue.get(currentId);
+              waiter.resolve();
+            }, 15000);
           }
         },
         isTwoStage: true
@@ -1144,7 +1155,20 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         commandArgs = [];
     } else if (blockId === 'land_drone') {
         commandFunction = DroneProtocol.landDrone;
-        commandArgs = [params?.SPEED || 30];
+        commandArgs = [params?.SPEED ?? 30];
+    } else if (blockId === 'fly_direction' && params?.DIRECTION === 'down') {
+        // 适配固件 M35_Auto1.cpp:800-815：下降指令无地面下限检查，若目标低于 15cm 会撞地且永远不回 0x01
+        let distCm = Math.max(0, Math.round(Number(params?.DISTANCE) || 0));
+        const hasFreshLaser = performance.now() - lastLaserSyncAt < 2500;
+        const curAltCm = Math.round(realPose.alt * 100);
+        if (hasFreshLaser && curAltCm > 20 && curAltCm - distCm < 15) {
+          const safeDist = Math.max(0, curAltCm - 15);
+          showStatus(`⚠️ 防撞地保护：当前高度 ${curAltCm}cm，下移距离已从 ${distCm}cm 限制为 ${safeDist}cm（如需落地请用「降落」）`, 'warning');
+          distCm = safeDist;
+          params = { ...params, DISTANCE: distCm };
+        }
+        commandFunction = DroneProtocol.flyDirection;
+        commandArgs = ['down', distCm];
     } else {
         const commandFunctionName = toCamelCase(blockId);
         commandFunction = DroneProtocol[commandFunctionName];
@@ -1240,6 +1264,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       if (blockId === 'unlock_drone') {
         updateFlightStatus({ isArmed: true });
         onDebugStateChanged?.();
+        // 适配固件 Modes.cpp:865-869 & Modes.cpp:154：
+        // 飞控先回 0x2B(0x01)，随后两次 xQueueReset(message_queue) 并启动 M35_Auto1 主循环；
+        // 缓冲 260ms 再发下一条起飞指令，彻底杜绝紧接的起飞包被清空队列吞掉！
+        await new Promise((resolve) => setTimeout(resolve, 260));
       } else if (blockId === 'take_off') {
         updateFlightStatus({ isArmed: true, isFlying: true });
         onDebugStateChanged?.();
