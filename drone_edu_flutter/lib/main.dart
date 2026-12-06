@@ -1032,6 +1032,16 @@ class _WorkspacePageState extends State<WorkspacePage> {
       controller.invoke('run');
       return;
     }
+    if (controller.flightRunLocked) {
+      _showToast(
+        text(
+          '🔒 实机运行已锁定（仅仿真模式），请先点击「解锁实机」',
+          'Real-flight is locked (simulation only). Unlock first.',
+        ),
+        'warning',
+      );
+      return;
+    }
     controller.invoke('preflightCheck');
   }
 
@@ -3886,6 +3896,94 @@ class _WorkspacePageState extends State<WorkspacePage> {
                 },
               ),
               SizedBox(height: tight ? 8 : 10),
+              // 实机防误触安全锁切换栏（默认锁定：仅可仿真，开锁后才允许运行实机）
+              Container(
+                margin: const EdgeInsets.only(bottom: 7),
+                padding: EdgeInsets.symmetric(
+                  horizontal: tight ? 8 : 10,
+                  vertical: tight ? 5 : 6,
+                ),
+                decoration: BoxDecoration(
+                  color: controller.flightRunLocked
+                      ? const Color(0xFFFFFBEB)
+                      : const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(
+                    color: controller.flightRunLocked
+                        ? const Color(0xFFFCD34D)
+                        : const Color(0xFF6EE7B7),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      controller.flightRunLocked
+                          ? Icons.lock_rounded
+                          : Icons.lock_open_rounded,
+                      size: tight ? 15 : 16,
+                      color: controller.flightRunLocked
+                          ? const Color(0xFFD97706)
+                          : const Color(0xFF059669),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        controller.flightRunLocked
+                            ? text('实机锁：已锁定（仅仿真）', 'Flight Lock: Locked (Sim only)')
+                            : text('实机锁：已解锁（可真机飞行）', 'Flight Lock: Unlocked (Live)'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: tight ? 11 : 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: controller.flightRunLocked
+                              ? const Color(0xFF92400E)
+                              : const Color(0xFF047857),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      height: tight ? 26 : 28,
+                      child: FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: controller.flightRunLocked
+                              ? const Color(0xFFFEF3C7)
+                              : const Color(0xFFD1FAE5),
+                          foregroundColor: controller.flightRunLocked
+                              ? const Color(0xFFB45309)
+                              : const Color(0xFF047857),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tight ? 8 : 10,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed: controller.executing
+                            ? null
+                            : controller.toggleFlightRunLock,
+                        icon: Icon(
+                          controller.flightRunLocked
+                              ? Icons.lock_open_rounded
+                              : Icons.lock_rounded,
+                          size: 13.5,
+                        ),
+                        label: Text(
+                          controller.flightRunLocked
+                              ? text('解锁实机', 'Unlock')
+                              : text('锁定实机', 'Lock'),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               Row(
                 children: [
                   Expanded(
@@ -3897,7 +3995,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
                             : const Color(0xFF0EA5E9),
                         disabledBackgroundColor: const Color(0xFFCBD5E1),
                         foregroundColor: Colors.white,
-                        elevation: connected ? 2 : 0,
+                        elevation:
+                            connected && !controller.flightRunLocked ? 2 : 0,
                         shadowColor: const Color(
                           0xFF0EA5E9,
                         ).withValues(alpha: 0.4),
@@ -3908,16 +4007,24 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           vertical: tight ? 9 : 11,
                         ),
                       ),
-                      onPressed: connected ? _handleRunPressed : null,
+                      onPressed: connected &&
+                              (controller.executing ||
+                                  !controller.flightRunLocked)
+                          ? _handleRunPressed
+                          : null,
                       icon: Icon(
                         controller.executing
                             ? Icons.stop_rounded
+                            : connected && controller.flightRunLocked
+                            ? Icons.lock_rounded
                             : Icons.play_arrow_rounded,
                         size: tight ? 18 : 20,
                       ),
                       label: Text(
                         controller.executing
                             ? text('停止程序', 'Stop program')
+                            : connected && controller.flightRunLocked
+                            ? text('实机已锁定', 'Run locked')
                             : text('开始运行', 'Run program'),
                         style: TextStyle(
                           fontWeight: FontWeight.w800,

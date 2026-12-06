@@ -1510,6 +1510,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     const clickedBlock = blocklyWorkspace.value.getBlockById(event.blockId);
     if (!clickedBlock) return;
     if (!connectedDevice.value) return showStatus(t('status.connectBluetoothFirst'), 'error');
+    if (state.flightRunLocked?.value) {
+      showStatus('🔒 实机运行已锁定（仅允许仿真），请先点击「解锁实机」再运行真机', 'warning');
+      return;
+    }
     if (bluetooth.isSessionLocked?.()) {
       showStatus('🔒 设备已开启密码保护，请先输入连接密码解锁后再运行', 'warning');
       bluetooth.requestAuthPrompt?.();
@@ -1587,6 +1591,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
 
         const blockDef = droneBlockDefinitions.find(b => b.id === clickedBlock.type.replace('drone_', ''));
         if (!blockDef) return;
+        if (blockDef.id !== 'emergency_stop' && state.flightRunLocked?.value) {
+            showStatus('🔒 实机运行已锁定（仅仿真模式），请先点击「解锁实机」', 'warning');
+            return;
+        }
         if (blockDef.id !== 'emergency_stop' && bluetooth.isSessionLocked?.()) {
             showStatus('🔒 设备已开启密码保护，请先输入连接密码解锁', 'warning');
             bluetooth.requestAuthPrompt?.();
@@ -1646,6 +1654,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     
     if (keyPressStacks.length > 0) {
       const urgent = stackContainsUrgent(keyPressStacks);
+      if (!urgent && state.flightRunLocked?.value) {
+        showStatus('🔒 实机运行已锁定（仅仿真模式），请先点击「解锁实机」', 'warning');
+        return;
+      }
       if (!urgent && bluetooth.isSessionLocked?.()) {
         showStatus('🔒 设备已开启密码保护，请先输入连接密码解锁', 'warning');
         bluetooth.requestAuthPrompt?.();
@@ -1730,6 +1742,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       return;
     }
     if (!connectedDevice.value) return showStatus(t('status.connectBluetoothFirst'), 'error');
+    if (state.flightRunLocked?.value) {
+      showStatus('🔒 实机运行已锁定（仅允许仿真），请先点击「解锁实机」再运行真机', 'warning');
+      return;
+    }
     if (bluetooth.isSessionLocked?.()) {
       showStatus('🔒 设备已开启密码保护，请先输入连接密码解锁后再运行', 'warning');
       bluetooth.requestAuthPrompt?.();

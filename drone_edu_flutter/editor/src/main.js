@@ -71,6 +71,7 @@ function mount(container, onEvent, platform = {}) {
       emit('state', {
         connected: state.connectedDevice.value?.name ?? null,
         armed: Boolean(state.flightStatus.isArmed),
+        flightRunLocked: Boolean(state.flightRunLocked.value),
         executing: state.isExecuting.value,
         simulating: simulator.isSimulating(),
         paused: simulator.isPaused() || execution.isPaused(),
@@ -164,6 +165,7 @@ function mount(container, onEvent, platform = {}) {
 
   const state = {
     connectedDevice: { value: null },
+    flightRunLocked: { value: true },
     isExecuting: { value: false },
     isSimulating: { value: false },
     keyEvents,
@@ -210,7 +212,10 @@ function mount(container, onEvent, platform = {}) {
     state,
     update,
     showStatus,
-    () => execution.dispose(),
+    () => {
+      state.flightRunLocked.value = true;
+      execution.dispose();
+    },
     platform.bluetooth,
     {
       onAuthRequired: (info) => emit('authRequired', info),
@@ -394,7 +399,7 @@ function mount(container, onEvent, platform = {}) {
         update();
       }
     }
-    if (state.connectedDevice.value) {
+    if (state.connectedDevice.value && !state.flightRunLocked.value) {
       execution.handleBlockClick(event);
     } else if (event.type === 'click' && event.blockId) {
       const clicked = ws?.getBlockById?.(event.blockId);
@@ -424,8 +429,8 @@ function mount(container, onEvent, platform = {}) {
       b => b.type === 'drone_when_key_pressed' && normalizeKey(b.getFieldValue('KEY')) === key,
     );
 
-    // 2. 已连接真机且未处于模拟模式 -> 真机执行按键事件
-    if (state.connectedDevice.value && !state.isSimulating.value) {
+    // 2. 已连接真机、实机运行已解锁且未处于模拟模式 -> 真机执行按键事件
+    if (state.connectedDevice.value && !state.flightRunLocked.value && !state.isSimulating.value) {
       if (keyStack) {
         execution.syncRealPoseToView?.();
         void execution.handleKeyPress({ key, repeat: false, target: null });
@@ -554,11 +559,26 @@ function mount(container, onEvent, platform = {}) {
     scan: bluetooth.scan,
     connect(deviceId) {
       simulator.stopSimulation(true);
+      state.flightRunLocked.value = true;
+      update();
       return execution.connectDevice(deviceId);
     },
     reconnectLast() {
       simulator.stopSimulation(true);
+      state.flightRunLocked.value = true;
+      update();
       return execution.reconnectLast();
+    },
+    setFlightRunLocked(value) {
+      const nextLocked = value === true || value === 'true' || value === '1';
+      state.flightRunLocked.value = nextLocked;
+      showStatus(
+        nextLocked
+          ? { zh: '🔒 实机运行已锁定（当前仅允许 3D 仿真，防止误触）', en: 'Real-flight locked (simulation only)' }
+          : { zh: '🔓 实机运行已解锁（可以向真机发送飞行指令）', en: 'Real-flight unlocked' },
+        nextLocked ? 'info' : 'warning',
+      );
+      update();
     },
     forgetLastDevice() {
       bluetooth.forgetLastDevice();

@@ -19,6 +19,7 @@ class WorkspaceController extends ChangeNotifier {
   bool compatible = false;
   bool busy = false;
   bool armed = false;
+  bool flightRunLocked = true;
   bool executing = false;
   bool simulating = false;
   bool paused = false;
@@ -110,6 +111,16 @@ class WorkspaceController extends ChangeNotifier {
     _inCollision = false;
     telemetryTick.value++;
     notifyListeners();
+  }
+
+  void setFlightRunLocked(bool locked) {
+    flightRunLocked = locked;
+    invoke('setFlightRunLocked', locked ? 'true' : 'false');
+    notifyListeners();
+  }
+
+  void toggleFlightRunLock() {
+    setFlightRunLocked(!flightRunLocked);
   }
 
   void togglePause() {
@@ -399,6 +410,9 @@ class WorkspaceController extends ChangeNotifier {
         busy = event['busy'] == true;
         connected = event['connected'] as String?;
         armed = connected != null && event['armed'] == true;
+        if (event.containsKey('flightRunLocked')) {
+          flightRunLocked = event['flightRunLocked'] != false;
+        }
         executing = event['executing'] == true;
         simulating = event['simulating'] == true;
         paused = event['paused'] == true;
