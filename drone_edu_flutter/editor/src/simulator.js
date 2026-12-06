@@ -899,8 +899,11 @@ export function createSimulator(state, editor, showStatus, update) {
             },
           });
           // 阶段 2 & 3：360° 真 3D 翻滚 + 回平接住下坠
+          // 3D 舞台坐标（_droneToWorld）：机头为 +Y、右翼为 +X；
+          // +pitch 使机头(+Y)上仰 = 后空翻，-pitch 使机头下压 = 前空翻；
+          // -roll 使左翼(-X)下压 = 左空翻，+roll 使右翼(+X)下压 = 右空翻。
           const isPitch = dir === 'back' || dir === 'front';
-          const spinSign = (dir === 'back' || dir === 'left') ? -1 : 1;
+          const spinSign = (dir === 'front' || dir === 'left') ? -1 : 1;
           await runLinearProfile({
             distance: 360,
             maxSpeed: 820,
