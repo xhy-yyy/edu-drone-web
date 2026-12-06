@@ -455,7 +455,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     }
 
     const twoStageCommands = [
-      'unlock_drone', 'take_off', 'fly_direction', 'rotate_drone',
+      'unlock_drone', 'take_off', 'fly_direction', 'fly_waypoint_3d', 'rotate_drone', 'flip_drone',
       'set_flight_speed', 'switch_open_mv_mode',
       'switch_prev_open_mv_mode', 'set_aircraft_light_rgb', 'set_programming_station_tag',
       'set_line_following_lab_threshold', 'fixed_point_current_tag_height',
@@ -670,7 +670,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
               if (!responseWaitQueue.has(currentId)) return;
               const waiter = responseWaitQueue.get(currentId);
               waiter.reject(
-                new Error('未收到翻滚完成信号(0x29 0x01)：请确认飞控已刷入后空翻实验固件，且高度≥140cm、电量≥3.85V'),
+                new Error('未收到翻滚完成信号(0x29 0x01)：请确认飞控已刷入后空翻实验固件且已起飞离地'),
               );
             }, 5000);
           }
