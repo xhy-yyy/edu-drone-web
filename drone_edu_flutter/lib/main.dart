@@ -4036,44 +4036,55 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   const SizedBox(width: 8),
                   Expanded(
                     flex: 9,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: connected
-                            ? const Color(0xFFEF4444)
-                            : Colors.white.withValues(alpha: 0.7),
-                        foregroundColor: connected
-                            ? Colors.white
-                            : const Color(0xFF94A3B8),
-                        side: BorderSide(
-                          color: connected
-                              ? const Color(0xFFEF4444)
-                              : const Color(0xFFE2E8F0),
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                        padding: EdgeInsets.symmetric(
-                          vertical: tight ? 9 : 11,
-                        ),
-                      ),
-                      onPressed: connected
-                          ? () => controller.invoke('emergencyStop')
-                          : null,
-                      icon: Icon(
-                        Icons.stop_circle_outlined,
-                        size: tight ? 16 : 18,
-                      ),
-                      label: Text(
-                        tight
-                            ? text('急停', 'E-Stop')
-                            : text('急停', 'Emergency stop'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: tight ? 12.5 : 13.5,
-                        ),
-                      ),
+                    child: Builder(
+                      builder: (context) {
+                        final canEmergencyStop =
+                            connected &&
+                            (!controller.flightRunLocked ||
+                                controller.executing ||
+                                controller.armed);
+                        return OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: canEmergencyStop
+                                ? const Color(0xFFEF4444)
+                                : Colors.white.withValues(alpha: 0.7),
+                            foregroundColor: canEmergencyStop
+                                ? Colors.white
+                                : const Color(0xFF94A3B8),
+                            side: BorderSide(
+                              color: canEmergencyStop
+                                  ? const Color(0xFFEF4444)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            padding: EdgeInsets.symmetric(
+                              vertical: tight ? 9 : 11,
+                            ),
+                          ),
+                          onPressed: canEmergencyStop
+                              ? () => controller.invoke('emergencyStop')
+                              : null,
+                          icon: Icon(
+                            connected && !canEmergencyStop
+                                ? Icons.lock_rounded
+                                : Icons.stop_circle_outlined,
+                            size: tight ? 16 : 18,
+                          ),
+                          label: Text(
+                            tight
+                                ? text('急停', 'E-Stop')
+                                : text('急停', 'Emergency stop'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: tight ? 12.5 : 13.5,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],

@@ -607,6 +607,10 @@ function mount(container, onEvent, platform = {}) {
       return execution.executeProgram();
     },
     emergencyStop() {
+      if (state.flightRunLocked.value && !state.isExecuting.value && !state.flightStatus.isArmed) {
+        showStatus({ zh: '🔒 实机已锁定（仅仿真），请先解锁实机', en: 'Real-flight locked (simulation only)' }, 'warning');
+        return;
+      }
       simulator.stopSimulation(true);
       return execution.stopMotors();
     },
