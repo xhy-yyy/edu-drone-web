@@ -48416,56 +48416,57 @@ A.d2.prototype={}
 A.oV.prototype={
 aq(){return new A.QF()}}
 A.QF.prototype={
-K(a2){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d,c,b=this,a=null,a0=t.Bv,a1=A.T(new A.aQ(B.No,new A.ajL(b,B.e.d7(b.e).toLowerCase()),a0),a0.i("z.E"))
+K(a2){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d,c,b=this,a=null,a0=t.Bv,a1=A.T(new A.aQ(B.Ny,new A.ajL(b,B.e.d7(b.e).toLowerCase()),a0),a0.i("z.E"))
 a0=b.a.c
 s=a0?"\u5168\u90e8":"All"
 r=a0?"\u65e0\u4eba\u673a\u52a8\u4f5c":"Actions"
 q=a0?"\u8bbe\u7f6e":"Settings"
 p=a0?"\u4f20\u611f\u5668":"Sensors"
-a0=a0?"\u4e8b\u4ef6/\u63a7\u5236":"Events"
-o=[new A.a2("all",s),new A.a2("action",r),new A.a2("setting",q),new A.a2("sensor",p),new A.a2("event",a0)]
-n=A.bp(a2,B.c1,t.w).w.a
-a0=n.b
-m=a0<500
-p=n.a
-l=p<520
-s=!m
-k=B.d.aL(p*(!s||l?0.94:0.78),300,720)
-j=B.d.aL(a0*(m?0.92:0.8),250,560)
+o=a0?"\u4e8b\u4ef6/\u63a7\u5236":"Events"
+a0=a0?"\u6d4b\u8bd5\u4e2d":"Testing"
+n=[new A.a2("all",s),new A.a2("action",r),new A.a2("setting",q),new A.a2("sensor",p),new A.a2("event",o),new A.a2("testing",a0)]
+m=A.bp(a2,B.c1,t.w).w.a
+a0=m.b
+l=a0<500
+o=m.a
+k=o<520
+s=!l
+j=B.d.aL(o*(!s||k?0.94:0.78),300,720)
+i=B.d.aL(a0*(l?0.92:0.8),250,560)
 a0=b.a.c?"\u641c\u7d22\u79ef\u6728\u3001\u9650\u9ad8\u3001\u8235\u673a\u3001\u901f\u5ea6\u2026":"Search blocks or parameters\u2026"
-i=A.aEL(!1,a,A.ay2(a,new A.h3(4,A.ay(9),B.cV),a,B.pQ,a,a,a,a,!0,new A.h3(4,A.ay(9),B.cV),a,a,a,a,a,B.h,!0,a,a,a,a,a,a,a,a,a,a,a,a,a,B.Zz,a0,a,a,a,a,a,!0,a,a,a,a,!0,!0,!1,a,B.Lh,a,B.Ek,a,a,a,a,a,a,a,a,a,a,a),new A.ajM(b),a,B.a03)
+h=A.aEL(!1,a,A.ay2(a,new A.h3(4,A.ay(9),B.cV),a,B.pQ,a,a,a,a,!0,new A.h3(4,A.ay(9),B.cV),a,a,a,a,a,B.h,!0,a,a,a,a,a,a,a,a,a,a,a,a,a,B.Zz,a0,a,a,a,a,a,!0,a,a,a,a,!0,!0,!1,a,B.Lh,a,B.Ek,a,a,a,a,a,a,a,a,a,a,a),new A.ajM(b),a,B.a03)
 a0=t.p
 r=A.b([],a0)
-for(h=0;h<5;++h){q={}
-p=o[h]
+for(g=0;g<6;++g){q={}
+p=n[g]
 q.a=null
-g=p.a
-q.a=g
-f=b.d===g
-e=f?B.h:B.b3
-r.push(new A.bE(B.IP,A.aBy(B.aL,A.ai(p.b,a,a,a,new A.k(!0,e,a,a,a,a,11.5,B.aj,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a),a,a),B.J9,a,B.fU,new A.ajN(q,b),B.fw,f,B.M,!1,B.o,B.aa),a))}d=A.j8(A.bt(r,B.v,B.z,B.w,0),B.a8)
-r=new A.ajK(b,m)
-s=!s||l?8:20
+f=p.a
+q.a=f
+o=b.d===f
+e=o?B.h:B.b3
+r.push(new A.bE(B.IP,A.aBy(B.aL,A.ai(p.b,a,a,a,new A.k(!0,e,a,a,a,a,11.5,B.aj,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a),a,a),B.J9,a,B.fU,new A.ajN(q,b),B.fw,o,B.M,!1,B.o,B.aa),a))}d=A.j8(A.bt(r,B.v,B.z,B.w,0),B.a8)
+r=new A.ajK(b,l)
+s=!s||k?8:20
 q=A.ay(16)
-p=m?10:14
-f=A.bu(a,B.Lf,B.n,a,a,new A.aY(B.aL,a,a,A.ay(8),a,a,B.y),a,26,a,a,a,a,26)
-e=m?0:1
+p=l?10:14
+o=A.bu(a,B.Lf,B.n,a,a,new A.aY(B.aL,a,a,A.ay(8),a,a,B.y),a,26,a,a,a,a,26)
+e=l?0:1
 c=b.a.c?"\u79ef\u6728\u53c2\u6570\u4e0e\u5b89\u5168\u8303\u56f4\u624b\u518c":"Block Parameters & Safe Ranges"
-f=A.b([f,B.aF,new A.i1(e,B.d3,A.ai(c,1,B.a1,a,A.cW(a,a,B.ag,a,a,a,a,a,a,a,a,m?14:15.5,a,a,B.ak,a,a,!0,a,a,a,a,a,a,a,a),a,a),a)],a0)
-if(m&&!l)B.c.N(f,A.b([B.Wh,A.c0(i,1)],a0))
-f.push(B.aF)
+o=A.b([o,B.aF,new A.i1(e,B.d3,A.ai(c,1,B.a1,a,A.cW(a,a,B.ag,a,a,a,a,a,a,a,a,l?14:15.5,a,a,B.ak,a,a,!0,a,a,a,a,a,a,a,a),a,a),a)],a0)
+if(l&&!k)B.c.N(o,A.b([B.Wh,A.c0(h,1)],a0))
+o.push(B.aF)
 e=A.iN(a,a,a,a,B.iy,a,a,a,B.aa)
-f.push(A.po(A.ai(b.a.c?"\u5173\u95ed":"Close",a,a,a,a,a,a),new A.ajO(a2),e))
-f=A.b([A.bt(f,B.v,B.z,B.w,0)],a0)
-if(!m||l)B.c.N(f,A.b([B.dV,i],a0))
-f.push(B.dU)
-f.push(d)
-f.push(B.dU)
+o.push(A.po(A.ai(b.a.c?"\u5173\u95ed":"Close",a,a,a,a,a,a),new A.ajO(a2),e))
+o=A.b([A.bt(o,B.v,B.z,B.w,0)],a0)
+if(!l||k)B.c.N(o,A.b([B.dV,h],a0))
+o.push(B.dU)
+o.push(d)
+o.push(B.dU)
 a0=a1.length
 if(a0===0)a0=A.fK(A.ai(b.a.c?"\u6ca1\u6709\u5339\u914d\u7684\u79ef\u6728\u8bf4\u660e":"No matching blocks",a,a,a,B.CC,a,a),a,a)
-else a0=k>=580&&m?A.aya(new A.ajP(a1,r),B.d.jC(a0/2),new A.ajQ()):A.aya(new A.ajR(r,a1),a0,new A.ajS())
-f.push(A.c0(a0,1))
-return A.pg(a,B.c2,A.cV(new A.bE(new A.X(p,p,p,p),A.cO(f,B.aS,B.w),a),j,k),a,a,a,new A.X(s,s,s,s),B.dS,a,new A.bF(q,B.o),a)}}
+else a0=j>=580&&l?A.aya(new A.ajP(a1,r),B.d.jC(a0/2),new A.ajQ()):A.aya(new A.ajR(r,a1),a0,new A.ajS())
+o.push(A.c0(a0,1))
+return A.pg(a,B.c2,A.cV(new A.bE(new A.X(p,p,p,p),A.cO(o,B.aS,B.w),a),i,j),a,a,a,new A.X(s,s,s,s),B.dS,a,new A.bF(q,B.o),a)}}
 A.ajL.prototype={
 $1(a){var s=this.a.d
 if(s!=="all"&&a.a!==s)return!1
@@ -49672,7 +49673,7 @@ gaby(){var s,r=this.c
 A:{if("voltage"===r){s=this.e
 s=s>0&&s<3.55?B.Nf:B.Ne
 break A}if("pressureAltitude"===r||"laserHeight"===r||"obstacleLaser"===r){s=B.NE
-break A}if("opticalFlowX"===r||"opticalFlowY"===r){s=B.Nq
+break A}if("opticalFlowX"===r||"opticalFlowY"===r){s=B.Np
 break A}s=B.qW
 break A}return s},
 gaiE(){var s=this.e,r=Math.abs(s),q=this.c
@@ -91722,7 +91723,7 @@ A.aqk.prototype={
 $0(){return A.b([],t.q1)},
 $S:607}
 A.RJ.prototype={
-gMG(){return B.Np},
+gMG(){return B.No},
 Ws(a){var s,r=this
 switch(a.a){case 0:s=r.d.ax
 break
@@ -99850,8 +99851,8 @@ B.M4=new A.fo(B.cq,B.kB,B.bL,B.r6,null,null)
 B.od=new A.dA(0,-1)
 B.Gj=new A.m(1,0.9215686274509803,0.9725490196078431,1,B.f)
 B.H4=new A.m(1,0.9411764705882353,0.9921568627450981,0.9803921568627451,B.f)
-B.Ny=s([B.Gj,B.H4],t.W)
-B.M5=new A.fo(B.od,B.kA,B.bL,B.Ny,null,null)
+B.Nx=s([B.Gj,B.H4],t.W)
+B.M5=new A.fo(B.od,B.kA,B.bL,B.Nx,null,null)
 B.M6=new A.fo(B.e4,B.hv,B.bL,B.r6,null,null)
 B.G8=new A.m(1,0.7607843137254902,0.9058823529411765,0.9921568627450981,B.f)
 B.Gn=new A.m(1,0.8901960784313725,0.9568627450980393,1,B.f)
@@ -99924,11 +99925,11 @@ B.Ol=s([2.48660575,1.36351941],t.n)
 B.N8=s([2.62226596,1.44717976],t.n)
 B.Ni=s([2.7514899,1.53385819],t.n)
 B.NN=s([3.36298265,1.98288283],t.n)
-B.Nr=s([4.08649929,2.23811846],t.n)
+B.Nq=s([4.08649929,2.23811846],t.n)
 B.NF=s([4.85481134,2.47563463],t.n)
 B.Nc=s([5.62945551,2.72948597],t.n)
 B.Nn=s([6.43023796,2.98020421],t.n)
-B.qY=s([B.Nm,B.Mj,B.Oj,B.Ol,B.N8,B.Ni,B.NN,B.Nr,B.NF,B.Nc,B.Nn],t.zg)
+B.qY=s([B.Nm,B.Mj,B.Oj,B.Ol,B.N8,B.Ni,B.NN,B.Nq,B.NF,B.Nc,B.Nn],t.zg)
 B.N6=s(["Arial"],t.s)
 B.N7=s([B.kE,B.kF],A.a9("q<xJ>"))
 B.N9=s(["-apple-system","BlinkMacSystemFont"],t.s)
@@ -99951,25 +99952,6 @@ B.bn=new A.kl(1,"avatar")
 B.cp=new A.kl(2,"deleteIcon")
 B.Nj=s([B.bD,B.bn,B.cp],A.a9("q<kl>"))
 B.Nk=s(["Noto Color Emoji","Noto Sans Symbols","Noto Sans SC","Noto Sans TC","Noto Sans HK","Noto Sans JP","Noto Sans KR"],t.s)
-B.DL=new A.d2("action","\u65e0\u4eba\u673a\u89e3\u9501\u6020\u901f","Unlock Drone Idle","\u65e0\u53c2\u6570","None","\u8d77\u98de\u524d\u53ef\u9009\u70ed\u673a","Optional before takeoff","\u7535\u673a\u89e3\u9501\u8fdb\u5165\u4f4e\u901f\u6020\u901f\uff0c\u4e0d\u79bb\u5730\uff0c\u9002\u5408\u68c0\u67e5\u65cb\u7ffc\u8f6c\u5411\u4e0e\u7535\u6c60\u63a5\u89e6\u3002","Arms motors at idle speed on the ground before liftoff.")
-B.DY=new A.d2("action","\u8d77\u98de","Take Off","\u9ad8\u5ea6 (cm)","Height (cm)","\u5efa\u8bae 50\u2013200 cm \xb7 \u98de\u63a7\u9650\u9ad8 300 cm","Recommended 50\u2013200 cm \xb7 Max 300 cm","\u771f\u673a\u8d77\u98de\u524d\u9700\u4fdd\u8bc1\u7535\u91cf \u2265 3.55V\uff1b\u8d85\u8fc7 300 cm \u4f1a\u88ab\u98de\u63a7\u81ea\u52a8\u9650\u9ad8\u3002","Requires battery >= 3.55V; firmware clamps height to 300 cm.")
-B.DZ=new A.d2("action","\u79fb\u52a8","Move","\u65b9\u5411\uff08\u524d/\u540e/\u5de6/\u53f3/\u4e0a/\u4e0b\uff09\u3001\u8ddd\u79bb (cm)","Direction, Distance (cm)","\u5efa\u8bae 20\u2013300 cm \xb7 \u5355\u6b21\u534f\u8bae\u4e0a\u9650 65535 cm","Recommended 20\u2013300 cm \xb7 Max 65535 cm","\u6309\u673a\u5934\u5f53\u524d\u671d\u5411\u79fb\u52a8\uff1b\u771f\u673a\u5fc5\u987b\u5148\u6267\u884c\u300c\u8d77\u98de\u300d\u540e\u624d\u80fd\u6c34\u5e73\u98de\u884c\u3002","Moves relative to current drone nose heading after takeoff.")
-B.DM=new A.d2("action","\u65cb\u8f6c","Rotate","\u65b9\u5411\uff08\u987a\u65f6\u9488/\u9006\u65f6\u9488\uff09\u3001\u89d2\u5ea6 (\xb0)","Direction (CW/CCW), Angle (\xb0)","\u5e38\u7528 0\u2013360\xb0 \xb7 \u504f\u822a\u901f\u5ea6 56\xb0/s","Typical 0\u2013360\xb0 \xb7 Yaw rate 56\xb0/s","\u539f\u5730\u6539\u53d8\u673a\u5934\u822a\u5411\uff0c\u6b63\u4fef\u89c6\u987a\u65f6\u9488\u4e3a\u5411\u53f3\u8f6c\u3001\u9006\u65f6\u9488\u4e3a\u5411\u5de6\u8f6c\u3002","Rotates yaw in place (CW turns right, CCW turns left from above).")
-B.DU=new A.d2("action","\u964d\u843d / \u6025\u505c","Land / Emergency Stop","\u964d\u843d\u901f\u5ea6 (cm/s)","Landing speed (cm/s)","\u964d\u843d\u5efa\u8bae 20\u201350 cm/s\uff08\u9ed8\u8ba4 30\uff09\uff1b\u6025\u505c 80 cm/s","Land 20\u201350 cm/s (default 30); E-Stop 80 cm/s","\u4efb\u52a1\u672b\u5c3e\u5efa\u8bae\u653e\u7f6e\u300c\u964d\u843d\u300d\uff1b\u9047\u7a81\u53d1\u60c5\u51b5\u968f\u65f6\u70b9\u51fb\u754c\u9762\u7ea2\u8272\u300c\u6025\u505c\u300d\u3002","Always end flight programs with Land; use E-Stop for emergencies.")
-B.DX=new A.d2("action","\u5b9a\u70b9\u5f53\u524d\u6807\u7b7e / \u4f4d\u7f6e\u9ad8\u5ea6","Fixed Point Tag / Position Height","\u76ee\u6807\u9ad8\u5ea6 (cm)","Target Height (cm)","30\u2013300 cm","30\u2013300 cm","\u914d\u5408 OpenMV \u6807\u7b7e\u8bc6\u522b\u6216\u5728\u5f53\u524d\u4f4d\u7f6e\u5b9a\u9ad8\u60ac\u505c\u5bf9\u51c6\uff0c\u9700\u5ba4\u5185\u5149\u7ebf\u826f\u597d\u3002","Holds fixed height over detected tag or current position.")
-B.DO=new A.d2("action","\u5faa\u7ebf\u98de\u884c / \u5de1\u7ebf\u505c\u6b62","Line Following / Stop","\u65b9\u5411\uff08\u524d/\u540e/\u5de6/\u53f3\uff09","Direction (Front/Back/Left/Right)","\u9700\u5148\u5207\u6362 OpenMV \u81f3\u5faa\u7ebf\u6a21\u5f0f","Switch OpenMV to Line Following mode first","\u5f00\u542f\u89c6\u89c9\u5faa\u7ebf\u4efb\u52a1\u540e\uff0c\u53ef\u4f7f\u7528\u300c\u5de1\u7ebf\u505c\u6b62\u300d\u9000\u51fa\u5e76\u60ac\u505c\u3002","Follows high-contrast ground lines using OpenMV.")
-B.DP=new A.d2("action","\u4e8c\u7ef4\u7801\u6821\u51c6\u504f\u79fb / \u8ddd\u79bb\u504f\u79fb","QR Calibration Offset / Distance Offset","X/Y \u504f\u79fb (cm) \u6216 \u65b9\u5411+\u504f\u957f/\u504f\u77ed","X/Y offset (cm) or Axis + Long/Short","\u652f\u6301\u6b63\u8d1f\u503c\uff080 \u4e3a\u4e0d\u504f\u79fb\uff09","Signed values in cm (0 = neutral)","\u5fae\u8c03\u76f8\u673a\u76f8\u5bf9\u673a\u5fc3\u7684\u5b89\u88c5\u8bef\u5dee\uff1aX \u6b63\u5411\u53f3\u3001Y \u6b63\u5411\u524d\u3002","Compensates camera mounting offset (+X right, +Y forward).")
-B.DR=new A.d2("action","\u63a7\u5236\u65e0\u4eba\u673a\u8235\u673a / \u53d1\u5c04\u7ea2\u5916\u6570\u636e","Servo Control / Emit IR Data","\u8235\u673a\u89d2\u5ea6 (\xb0) / 4 \u5b57\u8282\u6570\u636e","Servo Angle (\xb0) / 4 Data Bytes","\u8235\u673a 0\u2013180\xb0 \xb7 \u7ea2\u5916\u5355\u5b57\u8282 0\u2013255","Servo 0\u2013180\xb0 \xb7 IR bytes 0\u2013255","\u7528\u4e8e\u6302\u8f7d\u6295\u63b7\u673a\u6784\uff08\u8235\u673a\uff09\u6216\u89e6\u53d1\u573a\u5730\u7ea2\u5916\u63a5\u6536\u9776\u6807\u3002","Controls payload release servo or infrared beacon emitter.")
-B.DQ=new A.d2("setting","\u8bbe\u7f6e\u901f\u5ea6","Set Speed","\u98de\u884c\u901f\u5ea6 (1\u2013100)","Flight Speed (1\u2013100)","\u98de\u63a7\u9ed8\u8ba4 30 cm/s \xb7 \u5ba4\u5185\u5efa\u8bae 20\u201360","Default 30 cm/s \xb7 Indoor 20\u201360","\u901f\u5ea6\u8d8a\u5927\u60ef\u6027\u4e0e\u5236\u52a8\u8ddd\u79bb\u8d8a\u5927\uff0c\u5c0f\u573a\u5730\u5efa\u8bae\u4fdd\u6301 30\u201350 cm/s\u3002","Higher speed increases braking distance; keep 30\u201350 indoors.")
-B.DN=new A.d2("setting","\u8bbe\u7f6e\u98de\u673a\u5927\u706f RGB","Set Aircraft Light RGB","R\u3001G\u3001B \u901a\u9053\u503c","R, G, B channels","\u6bcf\u901a\u9053 0\u2013255","0\u2013255 per channel","\u4f8b\u5982\u7ea2 (255,0,0)\u3001\u7eff (0,255,0)\u3001\u84dd (0,120,255)\uff1b\u53d1\u9001\u65f6\u81ea\u52a8\u6620\u5c04\u4e3a\u98de\u63a7 0\u2013100% \u4eae\u5ea6\uff0c\u5730\u9762\u4e0e\u98de\u884c\u4e2d\u5747\u53ef\u63a7\u5236\u3002","Auto-maps 0\u2013255 RGB to the firmware 0\u2013100% LED brightness scale.")
-B.DS=new A.d2("setting","\u5207\u6362 OpenMV \u6a21\u5f0f / LAB \u9608\u503c","OpenMV Mode / LAB Threshold","\u6a21\u5f0f\u4e0b\u62c9\u9009\u62e9 / \u9608\u503c\u53c2\u6570","Vision mode / threshold","\u5e38\u89c4 / \u4e8c\u7ef4\u7801 / \u989c\u8272\u5b9a\u4f4d / \u5faa\u7ebf\u7b49","Normal / QR / Color / Line Following","\u6267\u884c\u89c6\u89c9\u4efb\u52a1\uff08\u4e8c\u7ef4\u7801\u3001\u5faa\u7ebf\u3001\u8272\u5757\uff09\u524d\u9700\u5148\u5207\u6362\u5230\u5bf9\u5e94\u6a21\u5f0f\u3002","Switch vision mode before running QR, color, or line blocks.")
-B.DI=new A.d2("sensor","\u7535\u538b / \u5b9a\u9ad8\u6fc0\u5149 / \u6c14\u538b / \u907f\u969c","Voltage / Laser / Pressure / Obstacle","\u62d6\u5165\u753b\u5e03\u81ea\u52a8\u663e\u793a\u5b9e\u65f6\u6570\u503c","Drag to workspace to monitor live","\u6ee1\u7535 ~4.15V \xb7 \u4f4e\u7535\u544a\u8b66 3.55V \xb7 \u9ad8\u5ea6\u5355\u4f4d m","Full ~4.15V \xb7 Low 3.55V \xb7 Height in meters","\u53ef\u5728\u6761\u4ef6\u79ef\u6728\u4e2d\u8bfb\u53d6\u4f20\u611f\u5668\u505a\u95ed\u73af\u5224\u65ad\uff08\u5982\u9ad8\u5ea6 > 1.5m \u65f6\u964d\u843d\uff09\u3002","Use inside logic/if blocks for autonomous closed-loop control.")
-B.DK=new A.d2("sensor","\u5149\u6d41 X/Y & \u9640\u87ba\u4eea / \u52a0\u901f\u5ea6\u8ba1","Optical Flow X/Y & Gyro / Accel","\u53ea\u8bfb\u5b9e\u65f6\u9065\u6d4b\u79ef\u6728","Read-only live telemetry blocks","\u5149\u6d41 X/Y (m) \xb7 \u9640\u87ba\u4eea Z \u5373\u822a\u5411\u89d2 (\xb0)","Flow X/Y (m) \xb7 Gyro Z = heading (\xb0)","\u5ba4\u5185\u5149\u6d41\u4f9d\u8d56\u5730\u9762\u7eb9\u7406\uff0c\u907f\u514d\u5728\u7eaf\u767d\u53cd\u5149\u5730\u677f\u4e0a\u98de\u884c\u3002","Optical flow tracks ground texture; avoid glossy featureless floors.")
-B.DJ=new A.d2("event","\u5f53\u6309\u4e0b\u6309\u952e\uff08\u7a7a\u683c / \u65b9\u5411\u952e / A B C\uff09","When Key Pressed (Space / Arrows / A B C)","\u6309\u952e\u9009\u62e9\u4e0b\u62c9\u6846","Key dropdown","\u684c\u9762\u652f\u6301\u7269\u7406\u952e\u76d8 \xb7 \u624b\u673a\u652f\u6301\u865a\u62df\u6309\u952e\u6761","Physical keyboard on desktop \xb7 Virtual bar on mobile","\u72ec\u7acb\u4e8b\u4ef6\u5165\u53e3\uff0c\u652f\u6301\u8fde\u7eed\u6309\u952e\u98de\u884c\uff08\u4fdd\u6301\u5f53\u524d\u60ac\u505c\u9ad8\u5ea6\u4e0e\u5750\u6807\uff09\uff0c\u6025\u505c/\u964d\u843d\u6309\u952e\u53ef\u7acb\u5373\u4e2d\u65ad\u5f53\u524d\u52a8\u4f5c\u3002","Independent event stack supporting continuous multi-key flight without resetting altitude.")
-B.DT=new A.d2("event","\u7b49\u5f85\u6309\u4e0b [\u6309\u952e]\uff08\u8fc7\u7a0b\u5185\u4e8b\u4ef6\uff09","Wait Until Key Pressed (In-Process Event)","\u6309\u952e\u9009\u62e9\u4e0b\u62c9\u6846","Key dropdown","\u53ef\u62fc\u63a5\u5728\u4efb\u610f\u7a0b\u5e8f\u6216\u5faa\u73af\u4e2d\u95f4","Snaps inside any sequence or loop","\u53ef\u653e\u5728\u8d77\u98de\u3001\u5de1\u822a\u7b49\u8fc7\u7a0b\u4e2d\uff0c\u98de\u673a\u60ac\u505c\u7b49\u5f85\u6307\u5b9a\u6309\u952e\u89e6\u53d1\u540e\u7ee7\u7eed\u6267\u884c\u540e\u7eed\u79ef\u6728\uff08\u771f\u673a\u4e0e 3D \u6a21\u62df\u5747\u652f\u6301\uff09\u3002","Holds hover mid-program until the selected key is pressed, then continues.")
-B.DV=new A.d2("event","\u6309\u952e\u88ab\u6309\u4e0b [\u6309\u952e]\uff08\u6761\u4ef6\u5e03\u5c14\u503c\uff09","Key Is Pressed (Boolean)","\u6309\u952e\u9009\u62e9\u4e0b\u62c9\u6846","Key dropdown","\u8fd4\u56de true / false\uff0c\u53ef\u62fc\u5165\u300c\u5982\u679c\u300d\u300c\u91cd\u590d\u76f4\u5230\u300d","Returns true/false for If or Repeat-Until blocks","\u5728\u5faa\u73af\u6216\u6761\u4ef6\u5206\u652f\u4e2d\u5b9e\u65f6\u68c0\u6d4b\u6307\u5b9a\u6309\u952e\u662f\u5426\u6b63\u88ab\u6309\u4e0b\uff0c\u5b9e\u73b0\u81ea\u5b9a\u4e49\u4ea4\u4e92\u903b\u8f91\u3002","Checks live key press state inside loops or conditionals.")
-B.DW=new A.d2("event","\u7b49\u5f85","Wait","\u65f6\u957f (\u79d2)","Duration (seconds)","0.1\u201360 s\uff08\u652f\u6301\u5c0f\u6570\u5982 0.5\uff09","0.1\u201360 s (decimals supported)","\u8ba9\u98de\u673a\u539f\u5730\u60ac\u505c\u6307\u5b9a\u65f6\u95f4\uff0c\u5e38\u7528\u4e8e\u52a8\u4f5c\u95f4\u7a33\u5b9a\u59ff\u6001\u6216\u706f\u5149\u5c55\u793a\u3002","Holds hover in place between maneuvers.")
-B.No=s([B.DL,B.DY,B.DZ,B.DM,B.DU,B.DX,B.DO,B.DP,B.DR,B.DQ,B.DN,B.DS,B.DI,B.DK,B.DJ,B.DT,B.DV,B.DW],A.a9("q<d2>"))
 B.aP=new A.eK(0,"icon")
 B.bo=new A.eK(1,"input")
 B.an=new A.eK(2,"label")
@@ -99981,11 +99963,11 @@ B.b9=new A.eK(7,"suffixIcon")
 B.c7=new A.eK(8,"helperError")
 B.c8=new A.eK(9,"counter")
 B.df=new A.eK(10,"container")
-B.Np=s([B.aP,B.bo,B.an,B.bt,B.bu,B.bv,B.ao,B.b9,B.c7,B.c8,B.df],A.a9("q<eK>"))
+B.No=s([B.aP,B.bo,B.an,B.bt,B.bu,B.bv,B.ao,B.b9,B.c7,B.c8,B.df],A.a9("q<eK>"))
 B.OH=new A.pW("en",null,"US")
 B.mp=s([B.OH],t.ss)
 B.H8=new A.m(1,0.13333333333333333,0.7725490196078432,0.3686274509803922,B.f)
-B.Nq=s([B.ec,B.H8],t.W)
+B.Np=s([B.ec,B.H8],t.W)
 B.r_=s([0,41,61,101,131,181,251,301,360],t.n)
 B.a3h=new A.m4(0,0)
 B.a3m=new A.m4(1,0.05)
@@ -99995,6 +99977,25 @@ B.a3j=new A.m4(8,0.12)
 B.a3i=new A.m4(12,0.14)
 B.r0=s([B.a3h,B.a3m,B.a3k,B.a3l,B.a3j,B.a3i],A.a9("q<m4>"))
 B.r1=s([0,21,51,121,151,191,271,321,360],t.n)
+B.DL=new A.d2("action","\u65e0\u4eba\u673a\u89e3\u9501\u6020\u901f","Unlock Drone Idle","\u65e0\u53c2\u6570","None","\u8d77\u98de\u524d\u53ef\u9009\u70ed\u673a","Optional before takeoff","\u7535\u673a\u89e3\u9501\u8fdb\u5165\u4f4e\u901f\u6020\u901f\uff0c\u4e0d\u79bb\u5730\uff0c\u9002\u5408\u68c0\u67e5\u65cb\u7ffc\u8f6c\u5411\u4e0e\u7535\u6c60\u63a5\u89e6\u3002","Arms motors at idle speed on the ground before liftoff.")
+B.DX=new A.d2("action","\u8d77\u98de","Take Off","\u9ad8\u5ea6 (cm)","Height (cm)","\u5efa\u8bae 50\u2013200 cm \xb7 \u98de\u63a7\u9650\u9ad8 300 cm","Recommended 50\u2013200 cm \xb7 Max 300 cm","\u771f\u673a\u8d77\u98de\u524d\u9700\u4fdd\u8bc1\u7535\u91cf \u2265 3.55V\uff1b\u8d85\u8fc7 300 cm \u4f1a\u88ab\u98de\u63a7\u81ea\u52a8\u9650\u9ad8\u3002","Requires battery >= 3.55V; firmware clamps height to 300 cm.")
+B.DY=new A.d2("action","\u79fb\u52a8","Move","\u65b9\u5411\uff08\u524d/\u540e/\u5de6/\u53f3/\u4e0a/\u4e0b\uff09\u3001\u8ddd\u79bb (cm)","Direction, Distance (cm)","\u5efa\u8bae 20\u2013300 cm \xb7 \u5355\u6b21\u534f\u8bae\u4e0a\u9650 65535 cm","Recommended 20\u2013300 cm \xb7 Max 65535 cm","\u6309\u673a\u5934\u5f53\u524d\u671d\u5411\u79fb\u52a8\uff1b\u771f\u673a\u5fc5\u987b\u5148\u6267\u884c\u300c\u8d77\u98de\u300d\u540e\u624d\u80fd\u6c34\u5e73\u98de\u884c\u3002","Moves relative to current drone nose heading after takeoff.")
+B.DM=new A.d2("action","\u65cb\u8f6c","Rotate","\u65b9\u5411\uff08\u987a\u65f6\u9488/\u9006\u65f6\u9488\uff09\u3001\u89d2\u5ea6 (\xb0)","Direction (CW/CCW), Angle (\xb0)","\u5e38\u7528 0\u2013360\xb0 \xb7 \u504f\u822a\u901f\u5ea6 56\xb0/s","Typical 0\u2013360\xb0 \xb7 Yaw rate 56\xb0/s","\u539f\u5730\u6539\u53d8\u673a\u5934\u822a\u5411\uff0c\u6b63\u4fef\u89c6\u987a\u65f6\u9488\u4e3a\u5411\u53f3\u8f6c\u3001\u9006\u65f6\u9488\u4e3a\u5411\u5de6\u8f6c\u3002","Rotates yaw in place (CW turns right, CCW turns left from above).")
+B.DQ=new A.d2("action","\u964d\u843d / \u6025\u505c","Land / Emergency Stop","\u964d\u843d\u901f\u5ea6 (cm/s)","Landing speed (cm/s)","\u964d\u843d\u5efa\u8bae 20\u201350 cm/s\uff08\u9ed8\u8ba4 30\uff09\uff1b\u6025\u505c 80 cm/s","Land 20\u201350 cm/s (default 30); E-Stop 80 cm/s","\u4efb\u52a1\u672b\u5c3e\u5efa\u8bae\u653e\u7f6e\u300c\u964d\u843d\u300d\uff1b\u9047\u7a81\u53d1\u60c5\u51b5\u968f\u65f6\u70b9\u51fb\u754c\u9762\u7ea2\u8272\u300c\u6025\u505c\u300d\u3002","Always end flight programs with Land; use E-Stop for emergencies.")
+B.DT=new A.d2("testing","\u5b9a\u70b9\u5f53\u524d\u6807\u7b7e / \u4f4d\u7f6e\u9ad8\u5ea6\uff08\u6d4b\u8bd5\u4e2d\uff09","Fixed Point Tag / Position Height (Testing)","\u76ee\u6807\u9ad8\u5ea6 (cm)","Target Height (cm)","30\u2013300 cm \xb7 \u9700 OpenMV \u4e0e\u771f\u673a\u5b9e\u6d4b","30\u2013300 cm \xb7 Requires OpenMV & hardware verification","\u5df2\u79fb\u81f3\u5de6\u4fa7\u300c\u6d4b\u8bd5\u4e2d\u300d\u5206\u7c7b\uff1a\u6807\u7b7e\u5b9a\u70b9\u5728\u56fa\u4ef6\u4e2d\u65e0\u8d85\u65f6\u4fdd\u62a4\uff0c\u4f4d\u7f6e\u5b9a\u9ad8\u5f85\u5b9e\u6d4b\u8c03\u6574\u3002","Moved to Testing category: tag hold has no timeout in firmware.")
+B.DV=new A.d2("testing","\u5faa\u7ebf\u98de\u884c / \u5de1\u7ebf\u505c\u6b62\uff08\u6d4b\u8bd5\u4e2d\uff09","Line Following / Stop (Testing)","\u65b9\u5411\uff08\u524d/\u540e/\u5de6/\u53f3\uff09","Direction (Front/Back/Left/Right)","\u9700 OpenMV \u89c6\u89c9\u6a21\u5757\u4e0e\u56fa\u4ef6\u4fee\u590d","Requires OpenMV & firmware fix","\u5df2\u79fb\u81f3\u300c\u6d4b\u8bd5\u4e2d\u300d\uff1a\u56fa\u4ef6 M35_Auto1 \u5faa\u7ebf\u5206\u652f\u8bef\u8bfb msg.params \u4e14\u5ffd\u7565\u65b9\u5411\u53c2\u6570\uff0c\u5f85\u56fa\u4ef6\u8054\u8c03\u3002","Moved to Testing: firmware line-following reads wrong message struct.")
+B.DW=new A.d2("testing","\u4e8c\u7ef4\u7801\u6821\u51c6\u504f\u79fb / \u8ddd\u79bb\u504f\u79fb\uff08\u6d4b\u8bd5\u4e2d\uff09","QR Offset / Distance Offset (Testing)","X/Y \u504f\u79fb (cm) \u6216 \u65b9\u5411+\u504f\u957f/\u504f\u77ed","X/Y offset (cm) or Axis + Long/Short","\u4ec5\u7528\u4e8e OpenMV \u89c6\u89c9\u6807\u5b9a","OpenMV visual calibration only","\u5df2\u79fb\u81f3\u300c\u6d4b\u8bd5\u4e2d\u300d\uff1a\u56fa\u4ef6\u53c2\u6570\u5199\u5165\u5b58\u5728 float\u2192uint64 \u5f3a\u8f6c\u95ee\u9898\uff0c\u9700\u8054\u8c03\u9a8c\u8bc1\u3002","Moved to Testing: firmware parameter cast needs verification.")
+B.DZ=new A.d2("testing","\u63a7\u5236\u65e0\u4eba\u673a\u8235\u673a / \u53d1\u5c04\u7ea2\u5916\u6570\u636e\uff08\u6d4b\u8bd5\u4e2d\uff09","Servo Control / Emit IR Data (Testing)","\u8235\u673a\u89d2\u5ea6 (\xb0) / 4 \u5b57\u8282\u6570\u636e","Servo Angle (\xb0) / 4 Data Bytes","\u8235\u673a 0\u2013180\xb0 \xb7 \u9700\u5916\u63a5 IRServo \u6269\u5c55\u677f","Servo 0\u2013180\xb0 \xb7 Requires IRServo board","\u5df2\u79fb\u81f3\u300c\u6d4b\u8bd5\u4e2d\u300d\uff1a\u9700\u6302\u8f7d\u9009\u914d\u7ea2\u5916/\u8235\u673a\u6269\u5c55\u677f\u540e\u8054\u8c03\u3002","Moved to Testing: requires optional IR/Servo expansion board.")
+B.DO=new A.d2("setting","\u8bbe\u7f6e\u901f\u5ea6","Set Speed","\u98de\u884c\u901f\u5ea6 (1\u2013100)","Flight Speed (1\u2013100)","\u98de\u63a7\u9ed8\u8ba4 30 cm/s \xb7 \u5ba4\u5185\u5efa\u8bae 20\u201360","Default 30 cm/s \xb7 Indoor 20\u201360","\u901f\u5ea6\u8d8a\u5927\u60ef\u6027\u4e0e\u5236\u52a8\u8ddd\u79bb\u8d8a\u5927\uff0c\u5c0f\u573a\u5730\u5efa\u8bae\u4fdd\u6301 30\u201350 cm/s\u3002","Higher speed increases braking distance; keep 30\u201350 indoors.")
+B.DN=new A.d2("setting","\u8bbe\u7f6e\u98de\u673a\u5927\u706f RGB","Set Aircraft Light RGB","R\u3001G\u3001B \u901a\u9053\u503c","R, G, B channels","\u6bcf\u901a\u9053 0\u2013255","0\u2013255 per channel","\u4f8b\u5982\u7ea2 (255,0,0)\u3001\u7eff (0,255,0)\u3001\u84dd (0,120,255)\uff1b\u53d1\u9001\u65f6\u81ea\u52a8\u6620\u5c04\u4e3a\u98de\u63a7 0\u2013100% \u4eae\u5ea6\uff0c\u5730\u9762\u4e0e\u98de\u884c\u4e2d\u5747\u53ef\u63a7\u5236\u3002","Auto-maps 0\u2013255 RGB to the firmware 0\u2013100% LED brightness scale.")
+B.DU=new A.d2("testing","OpenMV \u6a21\u5f0f / LAB \u9608\u503c / \u62cd\u7167 / \u7f16\u7a0b\u53f0\uff08\u6d4b\u8bd5\u4e2d\uff09","OpenMV Mode / LAB / Photo / Station (Testing)","\u89c6\u89c9\u6a21\u5f0f / \u62cd\u7167 / \u7f16\u7a0b\u53f0\u53c2\u6570","Vision mode / Photo / Station params","\u9700 OpenMV \u6a21\u5757\u5e76\u8865\u5168\u9608\u503c/\u6807\u7b7e\u8f93\u5165","Requires OpenMV & missing input parameters","\u5df2\u79fb\u81f3\u300c\u6d4b\u8bd5\u4e2d\u300d\uff1aLAB \u9608\u503c\u4e0e\u7f16\u7a0b\u53f0\u6807\u7b7e\u5f53\u524d\u7f3a\u8f93\u5165\u53c2\u6570\uff0c\u62cd\u7167\u65e0\u6444\u50cf\u5934\u4f1a\u963b\u585e 8 \u79d2\u3002","Moved to Testing: LAB/station blocks lack inputs; photo requires OpenMV.")
+B.DI=new A.d2("sensor","\u7535\u538b / \u5b9a\u9ad8\u6fc0\u5149 / \u6c14\u538b / \u907f\u969c","Voltage / Laser / Pressure / Obstacle","\u62d6\u5165\u753b\u5e03\u81ea\u52a8\u663e\u793a\u5b9e\u65f6\u6570\u503c","Drag to workspace to monitor live","\u6ee1\u7535 ~4.15V \xb7 \u4f4e\u7535\u544a\u8b66 3.55V \xb7 \u9ad8\u5ea6\u5355\u4f4d m","Full ~4.15V \xb7 Low 3.55V \xb7 Height in meters","\u53ef\u5728\u6761\u4ef6\u79ef\u6728\u4e2d\u8bfb\u53d6\u4f20\u611f\u5668\u505a\u95ed\u73af\u5224\u65ad\uff08\u5982\u9ad8\u5ea6 > 1.5m \u65f6\u964d\u843d\uff09\u3002","Use inside logic/if blocks for autonomous closed-loop control.")
+B.DK=new A.d2("sensor","\u5149\u6d41 X/Y & \u9640\u87ba\u4eea / \u52a0\u901f\u5ea6\u8ba1","Optical Flow X/Y & Gyro / Accel","\u53ea\u8bfb\u5b9e\u65f6\u9065\u6d4b\u79ef\u6728","Read-only live telemetry blocks","\u5149\u6d41 X/Y (m) \xb7 \u9640\u87ba\u4eea Z \u5373\u822a\u5411\u89d2 (\xb0)","Flow X/Y (m) \xb7 Gyro Z = heading (\xb0)","\u5ba4\u5185\u5149\u6d41\u4f9d\u8d56\u5730\u9762\u7eb9\u7406\uff0c\u907f\u514d\u5728\u7eaf\u767d\u53cd\u5149\u5730\u677f\u4e0a\u98de\u884c\u3002","Optical flow tracks ground texture; avoid glossy featureless floors.")
+B.DJ=new A.d2("event","\u5f53\u6309\u4e0b\u6309\u952e\uff08\u7a7a\u683c / \u65b9\u5411\u952e / A B C\uff09","When Key Pressed (Space / Arrows / A B C)","\u6309\u952e\u9009\u62e9\u4e0b\u62c9\u6846","Key dropdown","\u684c\u9762\u652f\u6301\u7269\u7406\u952e\u76d8 \xb7 \u624b\u673a\u652f\u6301\u865a\u62df\u6309\u952e\u6761","Physical keyboard on desktop \xb7 Virtual bar on mobile","\u72ec\u7acb\u4e8b\u4ef6\u5165\u53e3\uff0c\u652f\u6301\u8fde\u7eed\u6309\u952e\u98de\u884c\uff08\u4fdd\u6301\u5f53\u524d\u60ac\u505c\u9ad8\u5ea6\u4e0e\u5750\u6807\uff09\uff0c\u6025\u505c/\u964d\u843d\u6309\u952e\u53ef\u7acb\u5373\u4e2d\u65ad\u5f53\u524d\u52a8\u4f5c\u3002","Independent event stack supporting continuous multi-key flight without resetting altitude.")
+B.DP=new A.d2("event","\u7b49\u5f85\u6309\u4e0b [\u6309\u952e]\uff08\u8fc7\u7a0b\u5185\u4e8b\u4ef6\uff09","Wait Until Key Pressed (In-Process Event)","\u6309\u952e\u9009\u62e9\u4e0b\u62c9\u6846","Key dropdown","\u53ef\u62fc\u63a5\u5728\u4efb\u610f\u7a0b\u5e8f\u6216\u5faa\u73af\u4e2d\u95f4","Snaps inside any sequence or loop","\u53ef\u653e\u5728\u8d77\u98de\u3001\u5de1\u822a\u7b49\u8fc7\u7a0b\u4e2d\uff0c\u98de\u673a\u60ac\u505c\u7b49\u5f85\u6307\u5b9a\u6309\u952e\u89e6\u53d1\u540e\u7ee7\u7eed\u6267\u884c\u540e\u7eed\u79ef\u6728\uff08\u771f\u673a\u4e0e 3D \u6a21\u62df\u5747\u652f\u6301\uff09\u3002","Holds hover mid-program until the selected key is pressed, then continues.")
+B.DR=new A.d2("event","\u6309\u952e\u88ab\u6309\u4e0b [\u6309\u952e]\uff08\u6761\u4ef6\u5e03\u5c14\u503c\uff09","Key Is Pressed (Boolean)","\u6309\u952e\u9009\u62e9\u4e0b\u62c9\u6846","Key dropdown","\u8fd4\u56de true / false\uff0c\u53ef\u62fc\u5165\u300c\u5982\u679c\u300d\u300c\u91cd\u590d\u76f4\u5230\u300d","Returns true/false for If or Repeat-Until blocks","\u5728\u5faa\u73af\u6216\u6761\u4ef6\u5206\u652f\u4e2d\u5b9e\u65f6\u68c0\u6d4b\u6307\u5b9a\u6309\u952e\u662f\u5426\u6b63\u88ab\u6309\u4e0b\uff0c\u5b9e\u73b0\u81ea\u5b9a\u4e49\u4ea4\u4e92\u903b\u8f91\u3002","Checks live key press state inside loops or conditionals.")
+B.DS=new A.d2("event","\u7b49\u5f85","Wait","\u65f6\u957f (\u79d2)","Duration (seconds)","0.1\u201360 s\uff08\u652f\u6301\u5c0f\u6570\u5982 0.5\uff09","0.1\u201360 s (decimals supported)","\u8ba9\u98de\u673a\u539f\u5730\u60ac\u505c\u6307\u5b9a\u65f6\u95f4\uff0c\u5e38\u7528\u4e8e\u52a8\u4f5c\u95f4\u7a33\u5b9a\u59ff\u6001\u6216\u706f\u5149\u5c55\u793a\u3002","Holds hover in place between maneuvers.")
+B.Ny=s([B.DL,B.DX,B.DY,B.DM,B.DQ,B.DT,B.DV,B.DW,B.DZ,B.DO,B.DN,B.DU,B.DI,B.DK,B.DJ,B.DP,B.DR,B.DS],A.a9("q<d2>"))
 B.E_=new A.Jf(2,"outer")
 B.p4=new A.m(0.09803921568627451,0,0,0,B.f)
 B.j=new A.f(0,0)
@@ -100711,22 +100712,22 @@ B.Oh=s([B.wT,null,null,B.dN],t.L)
 B.Ok=s([B.wU,null,null,B.fR],t.L)
 B.MZ=s([B.fM,B.fM,B.j2,null],t.L)
 B.Ov=s([B.iZ,null,B.iZ,null],t.L)
-B.Ns=s([B.c3,null,null,B.dK],t.L)
-B.Nt=s([B.bX,null,null,B.dL],t.L)
-B.Nu=s([B.bY,null,null,B.dM],t.L)
+B.Nr=s([B.c3,null,null,B.dK],t.L)
+B.Ns=s([B.bX,null,null,B.dL],t.L)
+B.Nt=s([B.bY,null,null,B.dM],t.L)
 B.Oz=s([B.c4,null,null,B.dN],t.L)
 B.Oo=s([B.mz,null,null,B.mG],t.L)
 B.N_=s([B.fL,B.fL,B.j1,null],t.L)
 B.NU=s([B.bg,null,null,B.dJ],t.L)
-B.Nv=s([B.dG,null,null,B.fO],t.L)
+B.Nu=s([B.dG,null,null,B.fO],t.L)
 B.MS=s([B.iY,null,null,B.mE],t.L)
-B.Nw=s([B.dH,null,null,B.fQ],t.L)
+B.Nv=s([B.dH,null,null,B.fQ],t.L)
 B.Op=s([B.fK,null,null,B.mF],t.L)
 B.N0=s([B.fN,B.fN,B.j3,null],t.L)
-B.Nx=s([B.fI,null,null,B.fP],t.L)
+B.Nw=s([B.fI,null,null,B.fP],t.L)
 B.O0=s([B.fJ,null,null,B.fR],t.L)
 B.N1=s([B.d5,B.d5,B.dI,null],t.L)
-B.Ql=new A.df(["*",B.MN,"+",B.Og,"-",B.Nl,".",B.NM,"/",B.Ma,"0",B.Ou,"1",B.Or,"2",B.MW,"3",B.OA,"4",B.Oq,"5",B.MU,"6",B.Mh,"7",B.N5,"8",B.Oh,"9",B.Ok,"Alt",B.MZ,"AltGraph",B.Ov,"ArrowDown",B.Ns,"ArrowLeft",B.Nt,"ArrowRight",B.Nu,"ArrowUp",B.Oz,"Clear",B.Oo,"Control",B.N_,"Delete",B.NU,"End",B.Nv,"Enter",B.MS,"Home",B.Nw,"Insert",B.Op,"Meta",B.N0,"PageDown",B.Nx,"PageUp",B.O0,"Shift",B.N1],A.a9("df<t,V<i?>>"))
+B.Ql=new A.df(["*",B.MN,"+",B.Og,"-",B.Nl,".",B.NM,"/",B.Ma,"0",B.Ou,"1",B.Or,"2",B.MW,"3",B.OA,"4",B.Oq,"5",B.MU,"6",B.Mh,"7",B.N5,"8",B.Oh,"9",B.Ok,"Alt",B.MZ,"AltGraph",B.Ov,"ArrowDown",B.Nr,"ArrowLeft",B.Ns,"ArrowRight",B.Nt,"ArrowUp",B.Oz,"Clear",B.Oo,"Control",B.N_,"Delete",B.NU,"End",B.Nu,"Enter",B.MS,"Home",B.Nv,"Insert",B.Op,"Meta",B.N0,"PageDown",B.Nw,"PageUp",B.O0,"Shift",B.N1],A.a9("df<t,V<i?>>"))
 B.QU={KeyA:0,KeyB:1,KeyC:2,KeyD:3,KeyE:4,KeyF:5,KeyG:6,KeyH:7,KeyI:8,KeyJ:9,KeyK:10,KeyL:11,KeyM:12,KeyN:13,KeyO:14,KeyP:15,KeyQ:16,KeyR:17,KeyS:18,KeyT:19,KeyU:20,KeyV:21,KeyW:22,KeyX:23,KeyY:24,KeyZ:25,Digit1:26,Digit2:27,Digit3:28,Digit4:29,Digit5:30,Digit6:31,Digit7:32,Digit8:33,Digit9:34,Digit0:35,Minus:36,Equal:37,BracketLeft:38,BracketRight:39,Backslash:40,Semicolon:41,Quote:42,Backquote:43,Comma:44,Period:45,Slash:46}
 B.x9=new A.bR(B.QU,["a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r","s","t","u","v","w","x","y","z","1","2","3","4","5","6","7","8","9","0","-","=","[","]","\\",";","'","`",",",".","/"],t.li)
 B.QS={"zh-Hant":0,"zh-TW":1,"zh-MO":2,"zh-HK":3,ja:4,ko:5,zh:6,"zh-Hans":7,"zh-CN":8}
