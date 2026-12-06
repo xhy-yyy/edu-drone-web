@@ -244,29 +244,15 @@ export const TEMPLATE_WORKSPACES = {
             }),
             fly('up', 25),
             rotate('clockwise', 90),
-            blk('variables_set', {
+            blk('math_change', {
               fields: { VAR: { id: 'var_step' } },
-              inputs: {
-                VALUE: {
-                  block: blk('math_arithmetic', {
-                    fields: { OP: 'ADD' },
-                    inputs: {
-                      A: {
-                        block: blk('variables_get', {
-                          fields: { VAR: { id: 'var_step' } },
-                        }),
-                      },
-                      B: num(20),
-                    },
-                  }),
-                },
-              },
+              inputs: { DELTA: num(20) },
             }),
           ),
           land(30),
         ),
       ],
-      [{ name: '步长', id: 'var_step' }],
+      [{ name: '前进距离', id: 'var_step' }],
     ),
   },
 

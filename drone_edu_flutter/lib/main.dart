@@ -1068,8 +1068,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
         accent: const Color(0xFF7C3AED),
         title: text('变量螺旋爬升（变量与调试）', 'Variable Spiral Climb'),
         desc: text(
-          '用变量「步长」逐圈递增前飞并盘旋上升，配合单步调试与变量监视器效果极佳。',
-          'Increment a step variable each turn to fly an expanding spiral climb.',
+          '用变量「前进距离」先设为 50cm，每圈自动增加 20cm 并盘旋上升，直观演示变量如何变化。',
+          'Start with forward distance = 50cm and increase by 20cm each turn to fly a spiral climb.',
         ),
       ),
       (

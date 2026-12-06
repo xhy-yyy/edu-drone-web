@@ -547,13 +547,26 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
     }
   }
 
+  const _applyBlocklyLocale = () => {
+    const isZh = locale.value === 'zh-CN';
+    Blockly.setLocale(isZh ? ZhHans : En);
+    if (isZh) {
+      // 把 Blockly 默认生硬的“赋值/更改…自…”改成更通俗直观的中文表达
+      Blockly.Msg.VARIABLES_SET = '把 %1 设为 %2';
+      Blockly.Msg.MATH_CHANGE_TITLE = '把 %1 增加 %2';
+      Blockly.Msg.NEW_VARIABLE = '新建一个变量…';
+      Blockly.Msg.RENAME_VARIABLE = '修改变量名称…';
+      Blockly.Msg.DELETE_VARIABLE = '删除变量「%1」';
+    }
+  };
+
   /**
    * 初始化Blockly工作区
    */
   const initBlockly = (blocklyDiv, media) => {
     installCustomDialogs();
     _installDragAndSplitEnhancements();
-    Blockly.setLocale(locale.value === 'zh-CN' ? ZhHans : En);
+    _applyBlocklyLocale();
     _registerBlocksAndGenerators();
     const toolboxXml = _createToolboxXml();
 
@@ -890,7 +903,7 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
     if (!ws) return;
 
     const savedState = serialization.workspaces.save(ws);
-    Blockly.setLocale(locale.value === 'zh-CN' ? ZhHans : En);
+    _applyBlocklyLocale();
     _registerBlocksAndGenerators();
     ws.updateToolbox(_createToolboxXml());
     _patchToolboxFocus(ws);
