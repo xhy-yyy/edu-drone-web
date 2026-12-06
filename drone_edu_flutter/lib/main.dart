@@ -1110,7 +1110,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
       ),
       (
         id: 'safety_sensor',
-        category: 'logic',
+        category: 'sensor',
         tag: text('条件判断', 'If / Else'),
         icon: Icons.radar_rounded,
         accent: const Color(0xFFDC2626),
@@ -1121,39 +1121,27 @@ class _WorkspacePageState extends State<WorkspacePage> {
         ),
       ),
       (
-        id: 'payload_photo',
-        category: 'mission',
-        tag: text('航拍+舵机', 'Photo + Servo'),
-        icon: Icons.camera_alt_rounded,
-        accent: const Color(0xFFEA580C),
-        title: text('航拍取证与舵机空投任务', 'Aerial Photo & Servo Drop Mission'),
+        id: 'battery_guard',
+        category: 'sensor',
+        tag: text('电量保护', 'Battery'),
+        icon: Icons.battery_charging_full_rounded,
+        accent: const Color(0xFF16A34A),
+        title: text('电量安全检测起降（条件判断）', 'Battery Safety Takeoff Check'),
         desc: text(
-          '飞往目标点 → 拍照回传预览 → 舵机转 90° 投放并归位 0° → 返航降落。',
-          'Fly to target, capture photo, actuate 90°→0° servo drop, and return.',
-        ),
-      ),
-      (
-        id: 'vision_line',
-        category: 'mission',
-        tag: text('OpenMV 视觉', 'OpenMV'),
-        icon: Icons.visibility_rounded,
-        accent: const Color(0xFF059669),
-        title: text('OpenMV 视觉巡线与标签定点', 'OpenMV Line Following & Tag Hold'),
-        desc: text(
-          '切换下视 OpenMV 巡线模式沿线飞行，随后切二维码模式定点标签悬停并降落。',
-          'Switch OpenMV to line-follow mode, then AprilTag hold and land.',
+          '起飞前检测电池电压是否大于 3.7V：正常亮绿灯解锁起飞，低电亮红灯告警不强飞。',
+          'Verify voltage > 3.7V before takeoff: green light to fly, red light warning if low.',
         ),
       ),
       (
         id: 'sensors',
-        category: 'mission',
+        category: 'sensor',
         tag: text('常驻叠加', 'Telemetry'),
         icon: Icons.sensors_rounded,
         accent: const Color(0xFF0D9488),
         title: text('传感器实时监测面板', 'Live Sensor Monitor'),
         desc: text(
-          '一键叠加电压、激光、避障、光流、陀螺仪与二维码监测积木（切换其他示例时自动保留）。',
-          'Overlay live sensor monitor blocks (automatically preserved when switching templates).',
+          '一键叠加电压、激光高度、气压高度、避障激光、光流与加速度监测积木（切换示例自动保留）。',
+          'Overlay live usable sensor monitors (voltage, laser/baro height, obstacle, flow, accel).',
         ),
       ),
     ];
@@ -1163,7 +1151,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
       (id: 'basic', label: text('入门基础', 'Basics')),
       (id: 'flight', label: text('航线图形', 'Paths')),
       (id: 'logic', label: text('交互逻辑', 'Logic')),
-      (id: 'mission', label: text('视觉外设', 'Missions')),
+      (id: 'sensor', label: text('传感器监测', 'Sensors')),
     ];
 
     final selected = await _showOverlayDialog<String>(

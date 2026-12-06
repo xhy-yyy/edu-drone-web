@@ -413,51 +413,40 @@ export const TEMPLATE_WORKSPACES = {
     ]),
   },
 
-  payload_photo: {
-    zh: '航拍取证与舵机空投任务',
-    en: 'Aerial Photo & Servo Drop Mission',
+  battery_guard: {
+    zh: '电量安全检测起降（条件判断）',
+    en: 'Battery Safety Takeoff Check',
     state: workspaceState([
       stack(
         60,
         40,
         blk('drone_when_run_clicked'),
-        blk('drone_unlock_drone'),
-        speed(45),
-        takeOff(110),
-        fly('forward', 100),
-        rgb(14, 165, 233),
-        blk('drone_take_photo_save_c_drive'),
-        waitSec(1),
-        rgb(249, 115, 22),
-        blk('drone_control_drone_servo', { inputs: { ANGLE: num(90) } }),
-        waitSec(1),
-        blk('drone_control_drone_servo', { inputs: { ANGLE: num(0) } }),
-        fly('backward', 100),
-        land(30),
-      ),
-    ]),
-  },
-
-  vision_line: {
-    zh: 'OpenMV 视觉巡线与标签定点',
-    en: 'OpenMV Line Following & Tag Hold',
-    state: workspaceState([
-      stack(
-        60,
-        40,
-        blk('drone_when_run_clicked'),
-        blk('drone_unlock_drone'),
-        takeOff(100),
-        blk('drone_switch_open_mv_mode', { fields: { MODE: '03' } }),
-        blk('drone_line_following_flight', { fields: { DIRECTION: '01' } }),
-        waitSec(4),
-        blk('drone_stop_line_following'),
-        blk('drone_switch_open_mv_mode', { fields: { MODE: '01' } }),
-        blk('drone_fixed_point_current_tag_height', {
-          inputs: { HEIGHT: num(100) },
+        blk('controls_if', {
+          extraState: { hasElse: true },
+          inputs: {
+            IF0: {
+              block: blk('logic_compare', {
+                fields: { OP: 'GT' },
+                inputs: {
+                  A: { block: blk('drone_sensor_voltage') },
+                  B: num(3.7),
+                },
+              }),
+            },
+            DO0: {
+              block: chain(
+                rgb(16, 185, 129),
+                blk('drone_unlock_drone'),
+                takeOff(100),
+                waitSec(2),
+                land(30),
+              ),
+            },
+            ELSE: {
+              block: chain(rgb(239, 68, 68), waitSec(1)),
+            },
+          },
         }),
-        waitSec(2),
-        land(30),
       ),
     ]),
   },
@@ -468,11 +457,11 @@ export const TEMPLATE_WORKSPACES = {
     state: workspaceState([
       { type: 'drone_sensor_voltage', x: 60, y: 40 },
       { type: 'drone_sensor_laser_height', x: 60, y: 95 },
-      { type: 'drone_sensor_obstacle_laser', x: 60, y: 150 },
-      { type: 'drone_sensor_optical_flow_x', x: 60, y: 205 },
-      { type: 'drone_sensor_optical_flow_y', x: 60, y: 260 },
-      { type: 'drone_sensor_gyro_z', x: 60, y: 315 },
-      { type: 'drone_sensor_qr_code_id', x: 60, y: 370 },
+      { type: 'drone_sensor_pressure_altitude', x: 60, y: 150 },
+      { type: 'drone_sensor_obstacle_laser', x: 60, y: 205 },
+      { type: 'drone_sensor_optical_flow_x', x: 60, y: 260 },
+      { type: 'drone_sensor_optical_flow_y', x: 60, y: 315 },
+      { type: 'drone_sensor_accel_z', x: 60, y: 370 },
     ]),
   },
 };

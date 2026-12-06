@@ -6,6 +6,11 @@ import { createProjectStore } from './projects.js';
 import { download as browserDownload, pickFile as browserPickFile } from './download.js';
 import { locale, t } from './locale.js';
 import {
+  feedKeyToActiveKeyPicker,
+  isCustomDialogOpen,
+  isKeyPickerOpen,
+} from './dialogs.js';
+import {
   formatKeyDisplayLabel,
   normalizeKeyValue,
   resolveKeyboardEventKey,
@@ -448,6 +453,8 @@ function mount(container, onEvent, platform = {}) {
       Promise.resolve(editor.saveWorkspaceToFile()).catch(error => showStatus(error.message, 'error'));
       return;
     }
+    // 自定义按键弹窗 / 数字键盘 / 文本弹窗打开时，把所有按键让给弹窗自身处理，避免触发飞机或吞掉方向键
+    if (isCustomDialogOpen()) return;
     // When a Flutter modal overlay (e.g. Fullscreen 3D Arena) is open on Web,
     // Flutter's HardwareKeyboard handler forwards keys via actions.keyPress to avoid double triggers.
     if (document.body?.classList?.contains('edu-modal-open')) return;
@@ -568,6 +575,11 @@ function mount(container, onEvent, platform = {}) {
       triggerKey(key, { allowSpaceFallbackSim: true, isVirtual: true });
     },
     keyDown(key) {
+      if (isKeyPickerOpen()) {
+        feedKeyToActiveKeyPicker(key);
+        return;
+      }
+      if (isCustomDialogOpen()) return;
       triggerKey(key, { allowSpaceFallbackSim: false, isVirtual: false });
     },
     keyUp(key) {

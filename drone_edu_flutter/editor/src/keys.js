@@ -6,20 +6,45 @@ const SPECIAL_KEY_MAP = new Map([
   [' ', ' '],
   ['space', ' '],
   ['spacebar', ' '],
+  ['空格', ' '],
+  ['空格键', ' '],
   ['arrowup', 'ArrowUp'],
   ['up', 'ArrowUp'],
+  ['↑', 'ArrowUp'],
+  ['上', 'ArrowUp'],
+  ['上键', 'ArrowUp'],
+  ['上箭头', 'ArrowUp'],
   ['arrowdown', 'ArrowDown'],
   ['down', 'ArrowDown'],
+  ['↓', 'ArrowDown'],
+  ['下', 'ArrowDown'],
+  ['下键', 'ArrowDown'],
+  ['下箭头', 'ArrowDown'],
   ['arrowleft', 'ArrowLeft'],
   ['left', 'ArrowLeft'],
+  ['←', 'ArrowLeft'],
+  ['左', 'ArrowLeft'],
+  ['左键', 'ArrowLeft'],
+  ['左箭头', 'ArrowLeft'],
   ['arrowright', 'ArrowRight'],
   ['right', 'ArrowRight'],
+  ['→', 'ArrowRight'],
+  ['右', 'ArrowRight'],
+  ['右键', 'ArrowRight'],
+  ['右箭头', 'ArrowRight'],
   ['enter', 'Enter'],
   ['return', 'Enter'],
+  ['回车', 'Enter'],
+  ['回车键', 'Enter'],
   ['escape', 'Escape'],
   ['esc', 'Escape'],
+  ['退出', 'Escape'],
+  ['退出键', 'Escape'],
   ['tab', 'Tab'],
   ['backspace', 'Backspace'],
+  ['退格', 'Backspace'],
+  ['退格键', 'Backspace'],
+  ['⌫', 'Backspace'],
   ['shift', 'Shift'],
 ]);
 
@@ -51,20 +76,32 @@ export function resolveKeyboardEventKey(event) {
     return fromKey;
   }
   const code = String(event?.code || '');
-  if (!code) return fromKey;
-  if (code === 'Space') return ' ';
-  if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight') {
-    return code;
+  if (code) {
+    if (code === 'Space') return ' ';
+    if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight') {
+      return code;
+    }
+    if (code === 'Enter' || code === 'NumpadEnter') return 'Enter';
+    if (code === 'Escape') return 'Escape';
+    if (code === 'Tab') return 'Tab';
+    if (code === 'Backspace') return 'Backspace';
+    if (code === 'ShiftLeft' || code === 'ShiftRight') return 'Shift';
+    if (/^Key([A-Z])$/.test(code)) return code.slice(3).toLowerCase();
+    if (/^Digit([0-9])$/.test(code)) return code.slice(5);
+    if (/^Numpad([0-9])$/.test(code)) return code.slice(6);
+    if (/^F([1-9]|1[0-2])$/.test(code)) return code;
   }
-  if (code === 'Enter' || code === 'NumpadEnter') return 'Enter';
-  if (code === 'Escape') return 'Escape';
-  if (code === 'Tab') return 'Tab';
-  if (code === 'Backspace') return 'Backspace';
-  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'Shift';
-  if (/^Key([A-Z])$/.test(code)) return code.slice(3).toLowerCase();
-  if (/^Digit([0-9])$/.test(code)) return code.slice(5);
-  if (/^Numpad([0-9])$/.test(code)) return code.slice(6);
-  if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+  const kc = Number(event?.keyCode || event?.which || 0);
+  if (kc === 38) return 'ArrowUp';
+  if (kc === 40) return 'ArrowDown';
+  if (kc === 37) return 'ArrowLeft';
+  if (kc === 39) return 'ArrowRight';
+  if (kc === 32) return ' ';
+  if (kc === 13) return 'Enter';
+  if (kc === 27) return 'Escape';
+  if (kc === 9) return 'Tab';
+  if (kc === 8) return 'Backspace';
+  if (kc >= 112 && kc <= 123) return `F${kc - 111}`;
   return fromKey;
 }
 

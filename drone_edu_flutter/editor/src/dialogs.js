@@ -8,6 +8,7 @@ import {
 
 const STYLE_ID = 'edu-blockly-dialog-style';
 let activeOverlay = null;
+let activeKeyPickerHandler = null;
 let installed = false;
 
 function isZh() {
@@ -285,6 +286,13 @@ function ensureStyles() {
       border-radius: 11px;
       background: #F0F9FF;
       border: 1.5px dashed #38BDF8;
+      outline: none;
+      cursor: pointer;
+    }
+    .edu-key-capture:focus {
+      border-style: solid;
+      border-color: #0284C7;
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.18);
     }
     .edu-key-badge {
       display: inline-flex;
@@ -378,10 +386,24 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
+export function isCustomDialogOpen() {
+  return Boolean(activeOverlay);
+}
+
+export function isKeyPickerOpen() {
+  return Boolean(activeKeyPickerHandler);
+}
+
+export function feedKeyToActiveKeyPicker(rawKey) {
+  if (!activeKeyPickerHandler) return false;
+  return Boolean(activeKeyPickerHandler(rawKey));
+}
+
 export function closeActiveDialog() {
   if (!activeOverlay) return;
   const { el, cleanup } = activeOverlay;
   activeOverlay = null;
+  activeKeyPickerHandler = null;
   cleanup?.();
   el?.remove();
 }
@@ -854,11 +876,13 @@ export function openKeyPickerModal({ currentKey = ' ', onConfirm }) {
 
   const captureBox = document.createElement('div');
   captureBox.className = 'edu-key-capture';
+  captureBox.tabIndex = 0;
+  captureBox.addEventListener('click', () => captureBox.focus());
   const tipEl = document.createElement('div');
   tipEl.className = 'edu-key-tip';
   tipEl.textContent = isZh()
-    ? '直接按下键盘任意键即可录入，或在下方输入 / 点选'
-    : 'Press any key on your keyboard, or type / tap below';
+    ? '直接按下键盘任意键（含 ↑↓←→）即可录入，或在下方输入 / 点选'
+    : 'Press any key (including ↑↓←→), or type / tap below';
   const badgeEl = document.createElement('div');
   badgeEl.className = 'edu-key-badge';
   captureBox.append(tipEl, badgeEl);
@@ -870,8 +894,11 @@ export function openKeyPickerModal({ currentKey = ' ', onConfirm }) {
   input.className = 'edu-key-input';
   input.maxLength = 12;
   input.placeholder = isZh()
-    ? '手动输入单个字母/数字或键名（如 w、1、Enter）'
-    : 'Type a letter/digit/key name (e.g. w, 1, Enter)';
+    ? '输入字母/数字/键名（如 w、1、上、ArrowUp）或直接按 ↑↓←→'
+    : 'Type letter/digit/key name (e.g. w, 1, up) or press ↑↓←→';
+  input.addEventListener('focus', () => {
+    requestAnimationFrame(() => input.select());
+  });
   inputRow.appendChild(input);
 
   const quickKeys = [
@@ -951,36 +978,69 @@ export function openKeyPickerModal({ currentKey = ' ', onConfirm }) {
   card.append(head, captureBox, inputRow, grid, actions);
   backdrop.appendChild(card);
 
+  const applyPickedKey = (rawKey) => {
+    const norm = normalizeKeyValue(rawKey);
+    if (!norm) return false;
+    selectedKey = norm;
+    renderSelection(true);
+    return true;
+  };
+
+  const ALWAYS_CAPTURE_IN_INPUT = new Set([
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+    'Tab',
+    'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+  ]);
+
   const onCaptureKeyDown = (e) => {
-    // 文本框聚焦时让用户正常手动输入（Enter 确认，Esc 取消）
+    const resolved = resolveKeyboardEventKey(e);
     if (document.activeElement === input) {
+      // 方向键、Tab、F1-F12 在文本框内不产生字符，直接作为按键录入
+      if (resolved && ALWAYS_CAPTURE_IN_INPUT.has(resolved)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        applyPickedKey(resolved);
+        return;
+      }
       if (e.key === 'Enter') {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         finish(selectedKey);
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         finish(null);
       }
       return;
     }
-    const resolved = resolveKeyboardEventKey(e);
     if (!resolved) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    selectedKey = resolved;
-    renderSelection(true);
+    applyPickedKey(resolved);
   };
 
+  activeKeyPickerHandler = applyPickedKey;
   window.addEventListener('keydown', onCaptureKeyDown, true);
   activeOverlay = {
     el: backdrop,
-    cleanup: () => window.removeEventListener('keydown', onCaptureKeyDown, true),
+    cleanup: () => {
+      activeKeyPickerHandler = null;
+      window.removeEventListener('keydown', onCaptureKeyDown, true);
+    },
   };
 
   renderSelection(true);
   document.body.appendChild(backdrop);
+  // 等 Blockly 关闭 DropDownDiv 后把焦点放到捕获框，确保方向键/空格直接进入捕获而不被画布抢走
+  requestAnimationFrame(() => captureBox.focus());
+  setTimeout(() => {
+    if (activeOverlay?.el === backdrop && document.activeElement !== input) {
+      captureBox.focus();
+    }
+  }, 50);
 }
 
 /**
