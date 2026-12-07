@@ -7,19 +7,19 @@ const LEGACY_AUTOSAVE_KEY = 'edu_drone_autosave_v1';
 function countBlocksInState(state) {
   if (!state || typeof state !== 'object') return 0;
   let total = 0;
-  const walk = (block) => {
+  const walk = (block, isShadow = false) => {
     if (!block || typeof block !== 'object') return;
-    total++;
+    if (!isShadow) total++;
     if (block.inputs) {
       for (const input of Object.values(block.inputs)) {
-        if (input?.block) walk(input.block);
-        if (input?.shadow) walk(input.shadow);
+        if (input?.block) walk(input.block, false);
+        else if (input?.shadow) walk(input.shadow, true);
       }
     }
-    if (block.next?.block) walk(block.next.block);
-    if (block.next?.shadow) walk(block.next.shadow);
+    if (block.next?.block) walk(block.next.block, false);
+    else if (block.next?.shadow) walk(block.next.shadow, true);
   };
-  for (const top of state.blocks?.blocks || []) walk(top);
+  for (const top of state.blocks?.blocks || []) walk(top, false);
   return total;
 }
 
@@ -113,10 +113,11 @@ export function createProjectStore(editor, showStatus, update) {
       try {
         serialization.workspaces.load(active.state, ws);
         ws.clearUndo();
+        const realCount = ws.getAllBlocks(false).filter(b => !b.isShadow?.()).length;
         showStatus(
           {
-            zh: `已加载项目「${active.name}」（${ws.getAllBlocks(false).length} 块）`,
-            en: `Loaded project "${active.name}" (${ws.getAllBlocks(false).length} blocks)`,
+            zh: `已加载项目「${active.name}」（${realCount} 块）`,
+            en: `Loaded project "${active.name}" (${realCount} blocks)`,
           },
           'info',
         );
@@ -135,7 +136,7 @@ export function createProjectStore(editor, showStatus, update) {
     try {
       const state = serialization.workspaces.save(ws);
       active.state = state;
-      active.blockCount = ws.getAllBlocks(false).length;
+      active.blockCount = ws.getAllBlocks(false).filter(b => !b.isShadow?.()).length;
       active.updatedAt = Date.now();
       persist();
     } catch {

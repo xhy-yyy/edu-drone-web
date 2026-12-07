@@ -169,7 +169,7 @@ export default {
     stuntHelix: '3D Helix',
     stuntDiamond: 'Diamond Path',
     stuntSpinShow: 'Rainbow Spin',
-    flipDrone: 'Aerial Flip (0x29)',
+    flipDrone: 'Aerial Flip',
     flipBack: 'Backflip',
     flipFront: 'Frontflip',
     flipLeft: 'Left Flip',
@@ -260,10 +260,10 @@ export default {
     back: 'Back',
 
     // Direction options for distance offset
-    frontBackDirection: 'Front-Back Direction',
-    leftRightDirection: 'Left-Right Direction',
-    offsetLong: 'Offset Long',
-    offsetShort: 'Offset Short',
+    frontBackDirection: 'Front / Back',
+    leftRightDirection: 'Left / Right',
+    offsetLong: 'Overshoot',
+    offsetShort: 'Undershoot',
 
     // Key options
     space: 'Space',
@@ -273,8 +273,8 @@ export default {
     rightArrow: '→ Right Arrow',
 
     // Additional block names
-    takePhotoSaveCDrive: 'Take Photo Save to C Drive',
-    fixedPointCurrentTagHeight: 'Fixed Point Current Tag Height',
+    takePhotoSaveCDrive: 'Capture & Save Photo',
+    fixedPointCurrentTagHeight: 'Hold Altitude on Tag',
     lineFollowingFlight: 'Line Following Flight',
     stopLineFollowing: 'Stop Line Following',
     dataResponseAcknowledgment: 'Data Response Acknowledgment',
@@ -283,6 +283,6 @@ export default {
     distanceOffset: 'Distance Offset',
     controlDroneServo: 'Control Drone Servo',
     emitInfraredData: 'Emit Infrared Data',
-    fixedPointCurrentPositionHeight: 'Fixed Point Current Position Height'
+    fixedPointCurrentPositionHeight: 'Hold Target Altitude'
   }
 }

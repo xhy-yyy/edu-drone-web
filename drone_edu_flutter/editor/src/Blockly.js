@@ -775,11 +775,29 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
   const canUndo = () => (blocklyWorkspace.value?.getUndoStack?.()?.length ?? 0) > 0;
   const canRedo = () => (blocklyWorkspace.value?.getRedoStack?.()?.length ?? 0) > 0;
 
+  const fitWorkspaceView = (ws) => {
+    if (!ws) return;
+    try {
+      const blocks = ws.getAllBlocks(false);
+      if (blocks.length === 0) return;
+      if (typeof ws.zoomToFit === 'function') {
+        ws.zoomToFit();
+        const maxScale = 0.92;
+        if (ws.scale > maxScale && typeof ws.setScale === 'function') {
+          ws.setScale(maxScale);
+        }
+      }
+      ws.scrollCenter?.();
+    } catch {
+      ws.scrollCenter?.();
+    }
+  };
+
   const cleanUpWorkspace = () => {
     const ws = blocklyWorkspace.value;
     if (!ws) return;
     ws.cleanUp?.();
-    ws.scrollCenter?.();
+    fitWorkspaceView(ws);
     showStatus({ zh: '已整理并居中积木', en: 'Blocks organized & centered' }, 'info');
   };
 
@@ -821,7 +839,7 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
           }
         }
         serialization.workspaces.load(merged, ws);
-        ws.scrollCenter?.();
+        fitWorkspaceView(ws);
         showStatus(
           {
             zh: added > 0
@@ -836,7 +854,7 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
         return;
       }
       serialization.workspaces.load(tpl.state, ws);
-      ws.scrollCenter?.();
+      fitWorkspaceView(ws);
       showStatus(
         {
           zh: `已加载示例模板：${tpl.zh}`,
@@ -864,7 +882,7 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
     }
 
     serialization.workspaces.load(nextState, ws);
-    ws.scrollCenter?.();
+    fitWorkspaceView(ws);
     showStatus(
       {
         zh: preservedCount > 0
@@ -952,9 +970,9 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
           throw new Error(t('blockly.parseFileFailed'));
         }
         serialization.workspaces.load(state, workspace);
-        workspace.scrollCenter?.();
+        fitWorkspaceView(workspace);
         scheduleAutoSave();
-        const total = workspace.getAllBlocks(false).length;
+        const total = workspace.getAllBlocks(false).filter(b => !b.isShadow?.()).length;
         showStatus(
           { zh: `已加载项目（共 ${total} 块积木）`, en: `Loaded project (${total} blocks)` },
           'success',
@@ -975,6 +993,12 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
     const ws = blocklyWorkspace.value;
     if (!ws) return;
 
+    const prevToolbox = ws.getToolbox?.();
+    const prevSelected = prevToolbox?.getSelectedItem?.();
+    const prevSelectedIndex = prevSelected
+      ? (prevToolbox?.getToolboxItems?.() ?? []).indexOf(prevSelected)
+      : -1;
+
     const savedState = serialization.workspaces.save(ws);
     _applyBlocklyLocale();
     _registerBlocksAndGenerators();
@@ -987,6 +1011,16 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
       serialization.workspaces.load(savedState, ws);
     } finally {
       Blockly.Events.enable();
+    }
+
+    // Refresh open flyout immediately so its block labels also switch language
+    const nextToolbox = ws.getToolbox?.();
+    if (nextToolbox && prevSelectedIndex >= 0) {
+      const items = nextToolbox.getToolboxItems?.() ?? [];
+      if (items[prevSelectedIndex]) {
+        nextToolbox.clearSelection?.();
+        nextToolbox.setSelectedItem?.(items[prevSelectedIndex]);
+      }
     }
   };
 
@@ -1013,6 +1047,7 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
     updateToolbox,
     disposeBlockly,
     dismissPopups,
+    fitWorkspaceView: () => fitWorkspaceView(blocklyWorkspace.value),
     clearProgram,
     undo,
     redo,

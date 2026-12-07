@@ -1842,7 +1842,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
         accent: const Color(0xFF8B5CF6),
         title: text('绕圆与空中菱形（平面特技）', 'Circle & Diamond (2D Stunts)'),
         desc: text(
-          '起飞后顺时针画 60cm 半径圆并接 45° 空中菱形穿越，体验 0x24 多轴平滑飞行。',
+          '起飞后顺时针画 60cm 半径圆并接 45° 空中菱形穿越，体验三轴联动平滑飞行。',
           'Fly a 60cm clockwise circle followed by a crisp 45° aerial diamond.',
         ),
       ),
@@ -3207,7 +3207,12 @@ class _WorkspacePageState extends State<WorkspacePage> {
             : Colors.white.withValues(alpha: 0.88),
         border: connected
             ? null
-            : Border.all(color: const Color(0xFF7DD3FC), width: 1.1),
+            : Border.all(
+                color: showBluetooth
+                    ? const Color(0xFF0284C7)
+                    : const Color(0xFF7DD3FC),
+                width: showBluetooth ? 1.5 : 1.1,
+              ),
         boxShadow: connected
             ? [
                 BoxShadow(
@@ -3397,27 +3402,31 @@ class _WorkspacePageState extends State<WorkspacePage> {
           vertical: tight ? 4 : 7,
         ),
         child: compact
-            ? Row(
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  brand,
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          fileGroup,
-                          const SizedBox(width: 5),
-                          ideToolsGroup,
-                          const SizedBox(width: 5),
-                          langButton,
-                        ],
-                      ),
+                  Row(
+                    children: [
+                      brand,
+                      const Spacer(),
+                      bluetoothButton,
+                      const SizedBox(width: 4),
+                      langButton,
+                      ?panelToggleButton,
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        fileGroup,
+                        const SizedBox(width: 6),
+                        ideToolsGroup,
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  bluetoothButton,
-                  ?panelToggleButton,
                 ],
               )
             : Row(
@@ -3474,6 +3483,20 @@ class _WorkspacePageState extends State<WorkspacePage> {
       accent: const Color(0xFF0284C7),
       heading: text('蓝牙设备', 'Bluetooth devices'),
       compact: tight,
+      actions: [
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          tooltip: text('收起蓝牙面板', 'Close Bluetooth panel'),
+          onPressed: () => setState(() => showBluetooth = false),
+          icon: const Icon(
+            Icons.close_rounded,
+            size: 17,
+            color: Color(0xFF64748B),
+          ),
+        ),
+      ],
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -3896,7 +3919,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                 },
               ),
               SizedBox(height: tight ? 8 : 10),
-              // 实机防误触安全锁切换栏（默认锁定：仅可仿真，开锁后才允许运行实机）
+              // 实机防误触安全锁切换栏（默认锁定：仅可仿真，连上蓝牙并开锁后才允许运行实机）
               Container(
                 margin: const EdgeInsets.only(bottom: 7),
                 padding: EdgeInsets.symmetric(
@@ -3904,12 +3927,16 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   vertical: tight ? 5 : 6,
                 ),
                 decoration: BoxDecoration(
-                  color: controller.flightRunLocked
+                  color: !connected
+                      ? const Color(0xFFF8FAFC)
+                      : controller.flightRunLocked
                       ? const Color(0xFFFFFBEB)
                       : const Color(0xFFECFDF5),
                   borderRadius: BorderRadius.circular(11),
                   border: Border.all(
-                    color: controller.flightRunLocked
+                    color: !connected
+                        ? const Color(0xFFCBD5E1)
+                        : controller.flightRunLocked
                         ? const Color(0xFFFCD34D)
                         : const Color(0xFF6EE7B7),
                   ),
@@ -3917,26 +3944,38 @@ class _WorkspacePageState extends State<WorkspacePage> {
                 child: Row(
                   children: [
                     Icon(
-                      controller.flightRunLocked
+                      !connected || controller.flightRunLocked
                           ? Icons.lock_rounded
                           : Icons.lock_open_rounded,
                       size: tight ? 15 : 16,
-                      color: controller.flightRunLocked
+                      color: !connected
+                          ? const Color(0xFF64748B)
+                          : controller.flightRunLocked
                           ? const Color(0xFFD97706)
                           : const Color(0xFF059669),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        controller.flightRunLocked
-                            ? text('实机锁：已锁定（仅仿真）', 'Flight Lock: Locked (Sim only)')
-                            : text('实机锁：已解锁（可真机飞行）', 'Flight Lock: Unlocked (Live)'),
+                        !connected
+                            ? (tight
+                                  ? text('未连蓝牙 · 仅仿真', 'Offline · Sim only')
+                                  : text('实机锁：未连蓝牙（仅仿真）', 'Flight Lock: Offline (Sim only)'))
+                            : controller.flightRunLocked
+                            ? (tight
+                                  ? text('已锁定 · 仅仿真', 'Locked · Sim only')
+                                  : text('实机锁：已锁定（仅仿真）', 'Flight Lock: Locked (Sim only)'))
+                            : (tight
+                                  ? text('已解锁 · 实机模式', 'Unlocked · Live')
+                                  : text('实机锁：已解锁（可真机飞行）', 'Flight Lock: Unlocked (Live)')),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: tight ? 11 : 11.5,
                           fontWeight: FontWeight.w800,
-                          color: controller.flightRunLocked
+                          color: !connected
+                              ? const Color(0xFF475569)
+                              : controller.flightRunLocked
                               ? const Color(0xFF92400E)
                               : const Color(0xFF047857),
                         ),
@@ -3945,38 +3984,47 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     const SizedBox(width: 6),
                     SizedBox(
                       height: tight ? 26 : 28,
-                      child: FilledButton.tonalIcon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: controller.flightRunLocked
-                              ? const Color(0xFFFEF3C7)
-                              : const Color(0xFFD1FAE5),
-                          foregroundColor: controller.flightRunLocked
-                              ? const Color(0xFFB45309)
-                              : const Color(0xFF047857),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tight ? 8 : 10,
+                      child: Tooltip(
+                        message: !connected
+                            ? text('请先连接蓝牙后再解锁实机', 'Connect Bluetooth first to unlock live flight')
+                            : '',
+                        child: FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: !connected
+                                ? const Color(0xFFE2E8F0)
+                                : controller.flightRunLocked
+                                ? const Color(0xFFFEF3C7)
+                                : const Color(0xFFD1FAE5),
+                            foregroundColor: !connected
+                                ? const Color(0xFF94A3B8)
+                                : controller.flightRunLocked
+                                ? const Color(0xFFB45309)
+                                : const Color(0xFF047857),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: tight ? 8 : 10,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
-                          visualDensity: VisualDensity.compact,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                          onPressed: !connected || controller.executing
+                              ? null
+                              : controller.toggleFlightRunLock,
+                          icon: Icon(
+                            !connected || controller.flightRunLocked
+                                ? Icons.lock_open_rounded
+                                : Icons.lock_rounded,
+                            size: 13.5,
                           ),
-                        ),
-                        onPressed: controller.executing
-                            ? null
-                            : controller.toggleFlightRunLock,
-                        icon: Icon(
-                          controller.flightRunLocked
-                              ? Icons.lock_open_rounded
-                              : Icons.lock_rounded,
-                          size: 13.5,
-                        ),
-                        label: Text(
-                          controller.flightRunLocked
-                              ? text('解锁实机', 'Unlock')
-                              : text('锁定实机', 'Lock'),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                          label: Text(
+                            !connected || controller.flightRunLocked
+                                ? text('解锁实机', 'Unlock')
+                                : text('锁定实机', 'Lock'),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                       ),
@@ -4073,9 +4121,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                             size: tight ? 16 : 18,
                           ),
                           label: Text(
-                            tight
-                                ? text('急停', 'E-Stop')
-                                : text('急停', 'Emergency stop'),
+                            text('急停', 'E-Stop'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -5333,7 +5379,7 @@ class _VirtualKeyBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final keys = <(String, String)>[
+    final baseKeys = <(String, String)>[
       (' ', zh ? '空格' : 'Space'),
       ('ArrowUp', '↑'),
       ('ArrowDown', '↓'),
@@ -5343,15 +5389,23 @@ class _VirtualKeyBar extends StatelessWidget {
       ('b', 'B'),
       ('c', 'C'),
     ];
-    final knownCodes = keys.map((e) => e.$1).toSet();
-    // 动态追加用户在积木中自定义的任意按键（如 W/S/D/Q/E/1/Enter 等），手机与电脑均可一键点触
-    for (final extra in [...highlightedKeys, ?waitingKey]) {
-      if (extra.isEmpty || knownCodes.contains(extra)) continue;
-      knownCodes.add(extra);
-      keys.add((extra, _labelForKey(extra)));
-    }
     final activeSet = highlightedKeys.toSet();
     final awaiting = waitingKey;
+    // 把当前程序绑定/正在等待的按键（例如特技秀的 空格 / 1–7 / A）优先排在前面，并用 Wrap 自动换行，彻底避免右侧截断
+    final orderedKeys = <(String, String)>[];
+    final seen = <String>{};
+    void addKey(String code) {
+      if (code.isEmpty || !seen.add(code)) return;
+      final base = baseKeys.where((e) => e.$1 == code).firstOrNull;
+      orderedKeys.add(base ?? (code, _labelForKey(code)));
+    }
+    if (awaiting != null) addKey(awaiting);
+    for (final bound in highlightedKeys) {
+      addKey(bound);
+    }
+    for (final (code, _) in baseKeys) {
+      addKey(code);
+    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
@@ -5407,63 +5461,58 @@ class _VirtualKeyBar extends StatelessWidget {
               ),
             ),
           ],
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                Icon(
-                  Icons.keyboard_alt_outlined,
-                  size: 15,
-                  color: awaiting != null
-                      ? const Color(0xFFD97706)
-                      : const Color(0xFF0284C7),
-                ),
-                const SizedBox(width: 6),
-                for (final (code, label) in keys)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 5),
-                    child: Material(
-                      color: awaiting == code
-                          ? const Color(0xFFF59E0B)
-                          : activeSet.contains(code)
-                          ? const Color(0xFF0EA5E9)
-                          : Colors.white,
-                      borderRadius: BorderRadius.circular(7),
-                      child: InkWell(
+          Wrap(
+            spacing: 5,
+            runSpacing: 5,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(
+                Icons.keyboard_alt_outlined,
+                size: 15,
+                color: awaiting != null
+                    ? const Color(0xFFD97706)
+                    : const Color(0xFF0284C7),
+              ),
+              for (final (code, label) in orderedKeys)
+                Material(
+                  color: awaiting == code
+                      ? const Color(0xFFF59E0B)
+                      : activeSet.contains(code)
+                      ? const Color(0xFF0EA5E9)
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(7),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(7),
+                    onTap: () => onKeyTap(code),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8.5,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(7),
-                        onTap: () => onKeyTap(code),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(
-                              color: awaiting == code
-                                  ? const Color(0xFFB45309)
-                                  : activeSet.contains(code)
-                                  ? const Color(0xFF0284C7)
-                                  : const Color(0xFFCFE8F8),
-                            ),
-                          ),
-                          child: Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                              color: (awaiting == code ||
-                                      activeSet.contains(code))
-                                  ? Colors.white
-                                  : const Color(0xFF0F2942),
-                            ),
-                          ),
+                        border: Border.all(
+                          color: awaiting == code
+                              ? const Color(0xFFB45309)
+                              : activeSet.contains(code)
+                              ? const Color(0xFF0284C7)
+                              : const Color(0xFFCFE8F8),
+                        ),
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: (awaiting == code || activeSet.contains(code))
+                              ? Colors.white
+                              : const Color(0xFF0F2942),
                         ),
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ],
       ),

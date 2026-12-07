@@ -494,6 +494,7 @@ class _Drone3DArenaState extends State<Drone3DArena>
                       ),
                     ],
                     if (!widget.executing &&
+                        widget.onExpand == null &&
                         widget.onResetSim != null &&
                         (homeDist > 0.02 ||
                             widget.altitude > 0.02 ||

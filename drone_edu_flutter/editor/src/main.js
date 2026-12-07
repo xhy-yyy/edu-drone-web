@@ -49,6 +49,7 @@ function mount(container, onEvent, platform = {}) {
       if (!active) return;
       const ws = editor.blocklyWorkspace.value;
       const blocks = ws?.getAllBlocks(false) ?? [];
+      const visibleBlocks = blocks.filter(b => !b.isShadow?.());
       const sensors = [...new Set(blocks.map(block => block.type))].flatMap(type => {
         const definition = editor.sensorBlockDefinitions.find(item => `drone_${item.id}` === type);
         if (!definition) return [];
@@ -79,7 +80,7 @@ function mount(container, onEvent, platform = {}) {
           ? simulator.getActiveCommand()
           : state.executionStatus.currentCommand,
         simTimeScale: simulator.getTimeScale(),
-        blockCount: blocks.length,
+        blockCount: visibleBlocks.length,
         canUndo: editor.canUndo(),
         canRedo: editor.canRedo(),
         activeKeys,
@@ -371,7 +372,13 @@ function mount(container, onEvent, platform = {}) {
   }
 
   editor.initBlockly(container, new URL('media/', editorAsset).href);
-  projects.restoreActiveProject();
+  const restored = projects.restoreActiveProject();
+  if (!restored && (editor.blocklyWorkspace.value?.getAllBlocks(false)?.length ?? 0) === 0) {
+    // 首次进入自动放置一份可直接点「模拟试飞」的入门示例（起飞 → 悬停 → 降落）
+    editor.loadTemplate('basic');
+    editor.blocklyWorkspace.value?.clearUndo?.();
+    projects.syncActiveWorkspace();
+  }
   let dirtyWhileDragging = false;
   editor.blocklyWorkspace.value.addChangeListener(event => {
     const ws = editor.blocklyWorkspace.value;

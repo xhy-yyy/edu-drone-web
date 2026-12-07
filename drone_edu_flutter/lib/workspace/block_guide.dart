@@ -498,7 +498,10 @@ class _BlockGuideDialogState extends State<BlockGuideDialog> {
                   ),
                   const SizedBox(width: 8),
                   Flexible(
-                    flex: isLandscapeTight ? 0 : 1,
+                    flex: isLandscapeTight && !isNarrow ? 0 : 1,
+                    fit: isLandscapeTight && !isNarrow
+                        ? FlexFit.loose
+                        : FlexFit.tight,
                     child: Text(
                       _t('积木参数与安全范围手册', 'Block Parameters & Safe Ranges'),
                       maxLines: 1,
