@@ -13,8 +13,10 @@ if (-not $SkipBuild) {
 }
 
 $releaseDir = Join-Path $projectRoot "build\windows\x64\runner\Release"
-if (-not (Test-Path (Join-Path $releaseDir "drone_edu_flutter.exe"))) {
-  throw "Release executable not found at $releaseDir"
+$exeName = "EDU-Drone.exe"
+$releaseExe = Join-Path $releaseDir $exeName
+if (-not (Test-Path -LiteralPath $releaseExe -PathType Leaf)) {
+  throw "Release executable not found: $releaseExe"
 }
 
 $versionLine = Select-String -Path (Join-Path $projectRoot "pubspec.yaml") -Pattern '^version:\s*([^\s+]+)' | Select-Object -First 1
@@ -35,7 +37,7 @@ EDU 小飞机 Windows 桌面版 (v$version)
 
 运行方法：
 1. 将整个压缩包完整解压到任意目录（不要直接在压缩包内双击运行）。
-2. 双击 EDU-Drone\drone_edu_flutter.exe 启动程序。
+2. 双击 EDU-Drone\$exeName 启动程序。
 
 运行要求：
 - Windows 10 / 11 (64 位)，需具备蓝牙 4.0+ (BLE) 适配器并开启系统蓝牙。
