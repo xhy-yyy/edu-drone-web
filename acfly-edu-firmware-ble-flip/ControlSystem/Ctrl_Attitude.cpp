@@ -1710,14 +1710,14 @@
 								max_allowed_output_range = output_throttle - output_minimum_throttle;
 						}
 						else if( flipModeActive && RollPitch_ControlMode == Attitude_ControlMode_AngularRate )
-						{	//特技翻滚期间按正/倒扣姿态分配力矩余量：正立时给满推力拉起转速，倒扣时压低平均油门减少向地推力
+						{	//特技翻滚期间按正/倒扣姿态分配力矩余量：正立及横滚过渡段给满力矩拉起高转速，深倒扣段(100°~260°)压低油门上限显著减少向地推力与掉高
 							Quaternion flipQ;
 							get_AirframeY_quat( &flipQ, 0.02 );
 							double flip_lean_cos = flipQ.get_lean_angle_cosin();
-							if( flip_lean_cos >= 0.0 )
+							if( flip_lean_cos >= -0.15 )
 								max_allowed_output_range = output_midpoint;
 							else
-								max_allowed_output_range = (output_midpoint < 28.0) ? output_midpoint : 28.0;
+								max_allowed_output_range = (output_midpoint < 18.0) ? output_midpoint : 18.0;
 							if( max_allowed_output_range < output_throttle - output_minimum_throttle )
 								max_allowed_output_range = output_throttle - output_minimum_throttle;
 						}
