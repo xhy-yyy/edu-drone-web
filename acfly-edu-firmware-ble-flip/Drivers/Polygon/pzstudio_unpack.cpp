@@ -892,6 +892,31 @@ void PZStudio_unpack(uint8_t *data, int len) {
 				SendMsgToMode( msg, 1 );
 				break;
 			}
+			case PZStudio_Stunt: {			//连续轨迹特技（data[0]=类型1..6, data[1]=方向, data[2..3]=参数1, data[4..5]=参数2, data[6..7]=速度cm/s可选）
+				uint8_t stunt_type = pack->data[0];
+				uint8_t stunt_dir  = pack->data[1];
+				uint16_t param1    = (pack->data[2] << 8) | pack->data[3];
+				uint16_t param2    = (pack->data[4] << 8) | pack->data[5];
+				uint16_t req_speed = (pack->data[6] << 8) | pack->data[7];
+				if( stunt_type < 1 || stunt_type > 6 )
+				{
+					PZStudio_Ack(PZStudio_Stunt, 1);
+					break;
+				}
+				
+				ModeMsg msg;
+				msg.cmd_type = 3;
+				msg.cmd = 15;
+				msg.params[0] = stunt_type;
+				msg.params[1] = stunt_dir;
+				msg.params[2] = param1;
+				msg.params[3] = param2;
+				msg.params[4] = (req_speed > 0) ? (double)req_speed : (double)flyspeed;
+				SendMsgToMode( msg, 1 );
+				// 发送 status=0x02 表示飞控支持 0x2A 连续轨迹特技并已接收进入 50Hz 跟踪（旧固件仅回通用 0x00 而不回 0x02）
+				PZStudio_Ack(PZStudio_Stunt, 2);
+				break;
+			}
 		}
 	}
 }

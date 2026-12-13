@@ -3,7 +3,7 @@ import { javascriptGenerator } from 'blockly/javascript';
 import { t } from './locale.js';
 import * as DroneProtocol from './drone-api.js';
 import { normalizeKeyValue } from './keys.js';
-import { planStuntTrajectory, STUNT_BLOCK_IDS } from './stunts.js';
+import { buildStuntCommandPayload, planStuntTrajectory, STUNT_BLOCK_IDS } from './stunts.js';
 import { assembleJpeg, lineLabFromBlock, maxPhotoChunkSize, maxPhotoFragments, readPhotoFragment, validLineLab } from './vision.js';
 
 javascriptGenerator.addReservedWords('highlightBlock,stepGate,__readVars,executeCommand,sensors,checkLoop,waitForKey,isKeyPressed');
@@ -396,6 +396,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       case 'fly_waypoint_3d': return 0x24;
       case 'rotate_drone': return 0x25;
       case 'flip_drone': return 0x29;
+      case 'stunt_action': return 0x2A;
       case 'unlock_drone': return 0x2B;
       case 'set_flight_speed': return 0x28;
       case 'take_photo_save_c_drive': return 0x2C;
@@ -429,6 +430,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       case 0x24: return '三轴航点';
       case 0x25: return '旋转';
       case 0x29: return '空中翻滚';
+      case 0x2A: return '连续特技';
       case 0x2B: return '解锁';
       case 0x28: return '设置飞行速度';
       case 0x2C: return '拍照';
@@ -462,7 +464,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       return Boolean(flightStatus.isArmed || flightStatus.isFlying || realPose.alt >= 0.06);
     }
     const twoStageCommands = [
-      'unlock_drone', 'take_off', 'fly_direction', 'fly_waypoint_3d', 'rotate_drone', 'flip_drone',
+      'unlock_drone', 'take_off', 'fly_direction', 'fly_waypoint_3d', 'rotate_drone', 'flip_drone', 'stunt_action',
       'set_flight_speed', 'switch_open_mv_mode',
       'switch_prev_open_mv_mode', 'set_aircraft_light_rgb', 'set_programming_station_tag',
       'set_line_following_lab_threshold', 'fixed_point_current_tag_height',
@@ -581,12 +583,16 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       let retryCount = 0;
       const maxRetries = 10;
       let stage1Timer = null;
+      let acceptTimer = null;
       let stage2Timer = null;
+      const requireAcceptByte = expectedCommandCode === 0x2A;
 
       const cleanup = () => {
         clearTimeout(stage1Timer);
+        clearTimeout(acceptTimer);
         clearTimeout(stage2Timer);
         stage1Timer = null;
+        acceptTimer = null;
         stage2Timer = null;
         if (currentExecutionAborter.value === reject) currentExecutionAborter.value = null;
         responseWaitQueue.delete(currentId);
@@ -597,23 +603,33 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       const sendCommand = async () => {
         try {
           const blockDef = droneBlockDefinitions.find(b => b.id === blockId);
-          if (!blockDef) throw new Error(`指令定义 ${blockId} 未找到`);
-
-          let commandFunction, commandArgs;
+          let commandFunction, commandArgs, label;
           if (blockId === 'emergency_stop') {
             commandFunction = DroneProtocol.emergencyStop;
             commandArgs = [];
+            label = blockDef ? t(blockDef.nameKey) : '急停';
           } else if (blockId === 'land_drone') {
             commandFunction = DroneProtocol.landDrone;
             commandArgs = [params?.SPEED || 30];
+            label = blockDef ? t(blockDef.nameKey) : '降落';
+          } else if (blockId === 'fly_waypoint_3d') {
+            commandFunction = DroneProtocol.flyWaypoint3D;
+            commandArgs = [params?.FWD ?? 0, params?.LEFT ?? 0, params?.UP ?? 0];
+            label = '三轴航点(0x24)';
+          } else if (blockId === 'stunt_action') {
+            commandFunction = DroneProtocol.stuntAction;
+            commandArgs = [params?.TYPE ?? 1, params?.DIR ?? 1, params?.P1 ?? 0, params?.P2 ?? 0, params?.SPEED ?? 0];
+            label = '连续特技(0x2A)';
           } else {
+            if (!blockDef) throw new Error(`指令定义 ${blockId} 未找到`);
             const commandFunctionName = toCamelCase(blockId);
             commandFunction = DroneProtocol[commandFunctionName];
             commandArgs = params ? Object.values(params) : [];
+            label = t(blockDef.nameKey);
           }
 
           if (typeof commandFunction === 'function') {
-            logCommunication('SENT', null, `重发指令 (第${retryCount + 1}次): ${t(blockDef.nameKey)}`);
+            logCommunication('SENT', null, `重发指令 (第${retryCount + 1}次): ${label}`);
             await commandFunction(...commandArgs);
           }
         } catch (error) {
@@ -635,53 +651,84 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         }
       };
 
+      const markStage1Confirmed = () => {
+        if (stage1Completed) return;
+        stage1Completed = true;
+        clearTimeout(stage1Timer);
+        clearTimeout(acceptTimer);
+        stage1Timer = null;
+        acceptTimer = null;
+        // 飞控已确认收到指令(0x00/0x02)并正在执行，取消 10s 无响应保护定时器，避免长距离飞行(>3m)被误判超时
+        resetAutoLandTimer();
+        console.log(`[两阶段响应] ${blockId} 第一阶段完成，指令已发送，等待第二阶段...`);
+        onStage1Confirmed?.();
+        if (blockId === 'unlock_drone') {
+          showStatus('飞控已收到解锁指令(0x00)，等待飞控自检通过并启动电机(0x01)...', 'info');
+          stage2Timer = setTimeout(() => {
+            if (!responseWaitQueue.has(currentId)) return;
+            const v = Number(sensorData.voltage || 0);
+            const vHint = v > 0 ? `当前电压 ${v.toFixed(2)}V` : '暂未读到电压';
+            const waiter = responseWaitQueue.get(currentId);
+            waiter.reject(
+              new Error(
+                `飞控已收到解锁指令但拒绝解锁（未返回 0x01）：${vHint}，请确认电池电压≥3.60V、上电静止校准完成且光流/定位正常（机身非红灯报警）`,
+              ),
+            );
+          }, 5000);
+        } else if (blockId === 'land_drone') {
+          showStatus('飞控已收到降落指令(0x00)，正在平稳降落并等待上锁确认(0x01)...', 'info');
+          // 兜底保护：若飞控本已上锁未在 Mode 35 中，最多等待 15s 自动结束，避免死等
+          stage2Timer = setTimeout(() => {
+            if (!responseWaitQueue.has(currentId)) return;
+            const waiter = responseWaitQueue.get(currentId);
+            waiter.resolve();
+          }, 15000);
+        } else if (blockId === 'flip_drone') {
+          showStatus('飞控已收到翻滚指令(0x29 0x00)，等待翻滚与回平完成(0x01)...', 'info');
+          stage2Timer = setTimeout(() => {
+            if (!responseWaitQueue.has(currentId)) return;
+            const waiter = responseWaitQueue.get(currentId);
+            waiter.reject(
+              new Error('未收到翻滚完成信号(0x29 0x01)：请确认飞控已刷入后空翻实验固件且已起飞离地'),
+            );
+          }, 5000);
+        } else if (blockId === 'stunt_action') {
+          const maxWaitMs = Math.max(15000, (Number(params?.EST_MS) || 8000) + 12000);
+          stage2Timer = setTimeout(() => {
+            if (!responseWaitQueue.has(currentId)) return;
+            const waiter = responseWaitQueue.get(currentId);
+            waiter.reject(new Error('连续轨迹特技(0x2A)执行超时，未收到完成信号(0x01)'));
+          }, maxWaitMs);
+        }
+      };
+
       responseWaitQueue.set(currentId, {
         resolve: () => { cleanup(); resolve(); },
         reject: (err) => { cleanup(); reject(err); },
         blockId,
         priority,
         expectedCommandCode,
+        requireAcceptByte,
         isStage1Done: () => stage1Completed,
-        stage1Completed: () => {
-          stage1Completed = true;
-          clearTimeout(stage1Timer);
-          stage1Timer = null;
-          // 飞控已确认收到指令(0x00)并正在执行，取消 10s 无响应保护定时器，避免长距离飞行(>3m)被误判超时
-          resetAutoLandTimer();
-          console.log(`[两阶段响应] ${blockId} 第一阶段完成，指令已发送，等待第二阶段...`);
-          onStage1Confirmed?.();
-          if (blockId === 'unlock_drone') {
-            showStatus('飞控已收到解锁指令(0x00)，等待飞控自检通过并启动电机(0x01)...', 'info');
-            stage2Timer = setTimeout(() => {
-              if (!responseWaitQueue.has(currentId)) return;
-              const v = Number(sensorData.voltage || 0);
-              const vHint = v > 0 ? `当前电压 ${v.toFixed(2)}V` : '暂未读到电压';
-              const waiter = responseWaitQueue.get(currentId);
-              waiter.reject(
-                new Error(
-                  `飞控已收到解锁指令但拒绝解锁（未返回 0x01）：${vHint}，请确认电池电压≥3.60V、上电静止校准完成且光流/定位正常（机身非红灯报警）`,
-                ),
-              );
-            }, 5000);
-          } else if (blockId === 'land_drone') {
-            showStatus('飞控已收到降落指令(0x00)，正在平稳降落并等待上锁确认(0x01)...', 'info');
-            // 兜底保护：若飞控本已上锁未在 Mode 35 中，最多等待 15s 自动结束，避免死等
-            stage2Timer = setTimeout(() => {
-              if (!responseWaitQueue.has(currentId)) return;
-              const waiter = responseWaitQueue.get(currentId);
-              waiter.resolve();
-            }, 15000);
-          } else if (blockId === 'flip_drone') {
-            showStatus('飞控已收到翻滚指令(0x29 0x00)，等待翻滚与回平完成(0x01)...', 'info');
-            stage2Timer = setTimeout(() => {
-              if (!responseWaitQueue.has(currentId)) return;
-              const waiter = responseWaitQueue.get(currentId);
-              waiter.reject(
-                new Error('未收到翻滚完成信号(0x29 0x01)：请确认飞控已刷入后空翻实验固件且已起飞离地'),
-              );
-            }, 5000);
-          }
-        },
+        onGenericAck00: requireAcceptByte
+          ? () => {
+              // 收到通用 0x00：停止重发，等待 450ms 看飞控是否回 0x02（支持 0x2A 连续轨迹）；
+              // 若为旧版原厂固件，仅回 0x00 不回 0x02，超时后自动无缝降级为分段执行。
+              clearTimeout(stage1Timer);
+              stage1Timer = null;
+              resetAutoLandTimer();
+              if (!stage1Completed && !acceptTimer) {
+                acceptTimer = setTimeout(() => {
+                  if (!responseWaitQueue.has(currentId) || stage1Completed) return;
+                  const err = new Error('当前飞控固件不支持 0x2A 连续轨迹接口');
+                  err.code = 'STUNT_UNSUPPORTED';
+                  responseWaitQueue.get(currentId).reject(err);
+                }, 450);
+              }
+            }
+          : null,
+        onAccepted: requireAcceptByte ? markStage1Confirmed : null,
+        stage1Completed: markStage1Confirmed,
         isTwoStage: true
       });
 
@@ -986,6 +1033,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
                     if (responseCommandCode === 0xA6 && waiter.isStage1Done?.()) {
                         console.log(`[两阶段响应] ${waiter.blockId} 收到 PZStudio_AckFindAtage(0) 完成信号`);
                         waiter.resolve();
+                    } else if (waiter.requireAcceptByte && validatePacket(packet, responseCommandCode, 0x00)) {
+                        console.log(`[两阶段响应] ${waiter.blockId} 收到通用 0x00，等待 0x02 连续轨迹受理确认...`);
+                        waiter.onGenericAck00?.();
                     } else if (validatePacket(packet, responseCommandCode, 0x00)) {
                         console.log(`[两阶段响应] ${waiter.blockId} 收到第一阶段确认 (状态00)`);
                         if (waiter.stage1Completed) waiter.stage1Completed();
@@ -993,6 +1043,11 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
                 } else if (!needsTwoStage && validatePacket(packet, responseCommandCode, 0x00)) {
                     console.log(`[响应处理] 单阶段指令 ${waiter.blockId} 确认，正在 resolve...`);
                     waiter.resolve();
+                }
+            } else if (statusByte === 0x02) { // 连续特技接口受理确认 (0x2A 0x02)
+                if (isTwoStageWaiter && waiter.onAccepted && validatePacket(packet, responseCommandCode, 0x02)) {
+                    console.log(`[两阶段响应] ${waiter.blockId} 收到飞控连续轨迹受理确认 (状态02)`);
+                    waiter.onAccepted();
                 }
             } else if (statusByte === 0x01) { // 执行完成
                 if (isTwoStageWaiter) {
@@ -1477,11 +1532,117 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     }
   }
 
+  async function executeSmoothStunt0x2A(blockId, params, plan) {
+    const curAltCm = Math.round(realPose.alt * 100);
+    const payload = buildStuntCommandPayload(blockId, params, curAltCm, realPose.speedCm);
+    if (!payload) throw new Error(`无法构造特技指令参数: ${blockId}`);
+
+    const startPose = { ...realPose };
+    const rad = (startPose.yaw * Math.PI) / 180;
+    const durationMs = Math.max(1200, payload.EST_MS - 350);
+    let animStarted = false;
+
+    const startSmoothAnim = () => {
+      if (animStarted) return;
+      animStarted = true;
+      stopRealPoseAnim();
+      const startedAt = performance.now();
+      let lastLedIdx = -1;
+      poseAnimTimer = setInterval(() => {
+        if (state.isSimulating?.value) {
+          stopRealPoseAnim();
+          return;
+        }
+        const now = performance.now();
+        const rawT = Math.min(0.98, (now - startedAt) / durationMs);
+        if (plan.kind === 'spin') {
+          const totalDeg = plan.turns * 360;
+          const deg = totalDeg * rawT;
+          realPose.yaw = ((startPose.yaw + deg) % 360 + 360) % 360;
+          const ledIdx = Math.floor(deg / 90) % plan.colors.length;
+          if (ledIdx !== lastLedIdx) {
+            lastLedIdx = ledIdx;
+            const [r, g, b] = plan.colors[ledIdx];
+            updateSensorData({ ledR: r, ledG: g, ledB: b });
+          }
+          emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+        } else if (typeof plan.sampleM === 'function') {
+          const pt = plan.sampleM(rawT);
+          realPose.x = startPose.x + Math.sin(rad) * pt.fwdM - Math.cos(rad) * pt.leftM;
+          realPose.y = startPose.y + Math.cos(rad) * pt.fwdM + Math.sin(rad) * pt.leftM;
+          const hasFreshLaser = now - lastLaserSyncAt < 1500;
+          if (!hasFreshLaser && Math.abs(pt.upM) > 0.001) {
+            realPose.alt = Math.max(0.15, Math.min(3.0, startPose.alt + pt.upM));
+          }
+          const spdMs = Math.min(0.85, Math.max(0.25, payload.SPEED / 100));
+          const leanDeg = Math.min(12, spdMs * 9);
+          emitRealPose({
+            simPitch: -pt.tanFwd * leanDeg,
+            simRoll: -pt.tanLeft * leanDeg,
+            simSpeed: spdMs,
+          });
+        }
+      }, 40);
+    };
+
+    const waitPromise = waitForTwoStageResponse(
+      'stunt_action',
+      payload,
+      COMMAND_PRIORITY.NORMAL,
+      0x2A,
+      startSmoothAnim,
+    );
+
+    logCommunication('SENT', null, `Smooth Stunt (0x2A): ${plan.summaryZh}, Payload: ${JSON.stringify(payload)}`);
+    await DroneProtocol.stuntAction(payload.TYPE, payload.DIR, payload.P1, payload.P2, payload.SPEED);
+
+    updateExecutionStatus({ currentCommand: `${plan.summaryZh}（连续轨迹）`, isWaiting: true });
+    try {
+      await waitPromise;
+      stopRealPoseAnim();
+      if (plan.kind === 'spin') {
+        realPose.yaw = ((startPose.yaw % 360) + 360) % 360;
+      } else if (typeof plan.sampleM === 'function') {
+        const endPt = plan.sampleM(1);
+        realPose.x = startPose.x + Math.sin(rad) * endPt.fwdM - Math.cos(rad) * endPt.leftM;
+        realPose.y = startPose.y + Math.cos(rad) * endPt.fwdM + Math.sin(rad) * endPt.leftM;
+        const hasFreshLaser = performance.now() - lastLaserSyncAt < 2000;
+        if (!hasFreshLaser) {
+          realPose.alt = Math.max(0.15, Math.min(3.0, startPose.alt + endPt.upM));
+        }
+      }
+      emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+      showStatus(`✅ ${plan.summaryZh} 完成`, 'success');
+    } catch (err) {
+      stopRealPoseAnim();
+      if (!animStarted) {
+        realPose.x = startPose.x;
+        realPose.y = startPose.y;
+        realPose.alt = startPose.alt;
+        realPose.yaw = startPose.yaw;
+        emitRealPose({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+      }
+      throw err;
+    } finally {
+      updateExecutionStatus({ isWaiting: false });
+    }
+  }
+
   async function executeStuntBlock(blockId, params) {
     const plan = planStuntTrajectory(blockId, params, Math.round(realPose.alt * 100));
     if (!plan) throw new Error(`未知特技指令: ${blockId}`);
     updateExecutionStatus({ currentCommand: plan.summaryZh, isWaiting: false });
     showStatus(`✨ 执行特技: ${plan.summaryZh}`, 'info');
+
+    // 优先使用 0x2A 机载 50Hz 连续闭环位置+速度+加速度前馈轨迹（平滑无打点卡顿）；
+    // 若飞控为旧版原厂固件不支持 0x2A（450ms 内未回 0x02），自动无缝降级为分段航点执行。
+    try {
+      await executeSmoothStunt0x2A(blockId, params, plan);
+      return;
+    } catch (err) {
+      if (err?.code !== 'STUNT_UNSUPPORTED') throw err;
+      showStatus('ℹ️ 当前固件不支持 0x2A 连续轨迹，自动降级为分段执行（刷入 03 固件可体验丝滑特技）', 'info');
+    }
 
     if (plan.kind === 'spin') {
       const totalQuarters = plan.turns * 4;
@@ -1706,6 +1867,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
           ledB: Math.max(0, Math.min(255, Math.round(Number(params?.B) || 0))),
         });
       }
+      // 给 KT6368A 蓝牙透传留 45ms 发送间隔，避免紧随其后的动作指令因 0ms 连发丢包
+      await new Promise((resolve) => setTimeout(resolve, 45));
     }
   }
 

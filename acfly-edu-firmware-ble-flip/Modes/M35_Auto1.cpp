@@ -101,6 +101,65 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 			PZStudio_Ack(PZStudio_Flip, 1);
 		}
 	};
+	// 连续轨迹特技状态机变量（0x2A PZStudio_Stunt，50Hz 闭环位置+速度+加速度前馈跟踪）
+	uint8_t stunt_stage = 0;		// 0:空闲 1:连续轨迹跟踪 2:终点平稳收敛
+	uint8_t stunt_type = 0;			// 1:绕圆 2:8字 3:波浪 4:螺旋 5:菱形 6:炫彩陀螺秀
+	uint8_t stunt_dir = 1;
+	double stunt_p1 = 0;
+	double stunt_p2 = 0;
+	double stunt_duration = 0;
+	double stunt_ramp = 0.6;
+	double stunt_leg_T = 1.5;
+	double stunt_leg_ramp = 0.45;
+	double stunt_yaw0 = 0;
+	double stunt_sin_yaw = 0;
+	double stunt_cos_yaw = 1;
+	int8_t stunt_last_led_idx = -1;
+	vector3<double> stunt_origin;
+	vector3<double> stunt_end_pos;
+	TIME stunt_start_time;
+	TIME stunt_settle_time;
+	auto abort_stunt_to_safe = [&]() {
+		if( stunt_stage != 0 )
+		{
+			stunt_stage = 0;
+			if( studio_msg.cmd == 15 )
+				studio_msg.cmd = 0;
+			Position_Control_set_XYLock();
+			Position_Control_set_ZLock();
+			Attitude_Control_set_YawLock();
+			PZStudio_Ack(PZStudio_Stunt, 1);
+		}
+	};
+	auto eval_c2_profile = [](double t, double T, double tr, double* out_u, double* out_du, double* out_ddu) {
+		if( T <= 0.05 ) { *out_u = 1.0; *out_du = 0.0; *out_ddu = 0.0; return; }
+		if( tr < 0.05 ) tr = 0.05;
+		if( tr > 0.45 * T ) tr = 0.45 * T;
+		if( t <= 0.0 ) { *out_u = 0.0; *out_du = 0.0; *out_ddu = 0.0; return; }
+		if( t >= T ) { *out_u = 1.0; *out_du = 0.0; *out_ddu = 0.0; return; }
+		const double u_dot_max = 1.0 / (T - tr);
+		if( t < tr )
+		{
+			double ph = Pi * t / tr;
+			*out_u   = u_dot_max * (0.5 * t - (tr / (2.0 * Pi)) * sin(ph));
+			*out_du  = u_dot_max * 0.5 * (1.0 - cos(ph));
+			*out_ddu = u_dot_max * (Pi / (2.0 * tr)) * sin(ph);
+		}
+		else if( t <= T - tr )
+		{
+			*out_u   = u_dot_max * (t - 0.5 * tr);
+			*out_du  = u_dot_max;
+			*out_ddu = 0.0;
+		}
+		else
+		{
+			double s = T - t;
+			double ph = Pi * s / tr;
+			*out_u   = 1.0 - u_dot_max * (0.5 * s - (tr / (2.0 * Pi)) * sin(ph));
+			*out_du  = u_dot_max * 0.5 * (1.0 - cos(ph));
+			*out_ddu = -u_dot_max * (Pi / (2.0 * tr)) * sin(ph);
+		}
+	};
 	while(1)
 	{
 		os_delay((flip_stage >= 1 && flip_stage <= 3) ? 0.005 : 0.02);
@@ -130,6 +189,7 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 		if( is_MSafeCtrl() )
 		{	//当前处于安全模式控制
 			abort_flip_to_safe();
+			abort_stunt_to_safe();
 			/*判断退出模式*/
 				bool inFlight;
 				get_is_inFlight(&inFlight);
@@ -168,6 +228,8 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 			} else if(msg.cmd_type == 3) {
 				// 翻滚进行中仅允许 12 号急停指令抢占，避免其他指令覆盖状态机
 				if( flip_stage == 0 || msg.cmd == 12 ) {
+					if( stunt_stage != 0 && msg.cmd != 15 )
+						stunt_stage = 0;
 					memcpy((uint8_t *)&studio_msg, (uint8_t *)&msg, sizeof(ModeMsg));
 				}
 			}
@@ -260,6 +322,7 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 		
 		if(rclaning_flag == true) {
 			abort_flip_to_safe();
+			abort_stunt_to_safe();
 			Attitude_Control_set_YawLock();
 			Position_Control_set_XYLock();
 			Position_Control_set_TargetVelocityZ(-80);
@@ -520,6 +583,7 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 		if( RTLMode )
 		{	//进入安全模式返航
 			abort_flip_to_safe();
+			abort_stunt_to_safe();
 			enter_MSafe(true);
 			if( rc.available==false )
 				last_SfRTL = true;
@@ -902,10 +966,13 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 						}
 						case 5: {		//无人机飞航点	
 							double params[7];
-							params[0] = 2;
+							params[0] = 0.2;
 							params[1] = 0;
 							params[2] = 0;
 							params[3] = 1000;
+							params[4] = 0;
+							params[5] = 0;
+							params[6] = 0;
 							
 							if(studio_msg.params[1] == 1) {		//前进
 								params[4] = studio_msg.params[2] / 100;	
@@ -942,6 +1009,7 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							
 							
 							Position_Control_set_XYAutoSpeed(studio_msg.params[0]);
+							Position_Control_set_XYZAutoSpeed(studio_msg.params[0]);
 							int16_t res = Process_NavCmd( MAV_CMD_NAV_WAYPOINT, freq, MAV_FRAME_BODY_FLU, params, &navInf );
 							if( NavCmdRs_SuccessOrFault(res) ) {	//飞直线完成
 								init_NavCmdInf(&navInf);
@@ -1675,6 +1743,330 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							}
 							break;
 						}
+						case 15: {		// 连续轨迹特技（0x2A PZStudio_Stunt，50Hz 闭环位置+速度+加速度前馈，无打点卡顿）
+							switch( stunt_stage )
+							{
+								case 0: {	// 阶段 0：冻结初始位姿与航向，按曲率与安全高度规划 C2 连续轨迹参数
+									bool cur_in_flight = false;
+									get_is_inFlight(&cur_in_flight);
+									if( !cur_in_flight )
+									{
+										studio_msg.cmd = 0;
+										PZStudio_Ack(PZStudio_Stunt, 1);
+										break;
+									}
+
+									get_Position_Ctrl(&stunt_origin);
+									stunt_end_pos = stunt_origin;
+									Quaternion att_init;
+									get_Attitude_quat(&att_init);
+									double heading_yaw = att_init.getYaw();
+									fast_sin_cos( heading_yaw, &stunt_sin_yaw, &stunt_cos_yaw );
+
+									Quaternion quatY_init;
+									get_AirframeY_quat(&quatY_init);
+									stunt_yaw0 = quatY_init.getYaw();
+
+									double cur_laser_z = 100.0;
+									Position_Sensor stunt_laser;
+									if( GetPositionSensor( 15, &stunt_laser ) && stunt_laser.data.available )
+										cur_laser_z = stunt_laser.data.position.z;
+
+									stunt_type = (uint8_t)studio_msg.params[0];
+									stunt_dir  = (uint8_t)studio_msg.params[1];
+									double p1  = studio_msg.params[2];
+									double p2  = studio_msg.params[3];
+									double spd = constrain( studio_msg.params[4], 25.0, 85.0 );
+
+									stunt_p1 = 0;
+									stunt_p2 = 0;
+									stunt_ramp = 0.65;
+									stunt_duration = 2.0;
+									stunt_last_led_idx = -1;
+
+									if( stunt_type == 1 )
+									{	// 绕圆飞行：R in [20, 200] cm，向心加速度 <= 135 cm/s^2
+										double R = constrain( p1, 20.0, 200.0 );
+										double v_lat_lim = safe_sqrt( 135.0 * R );
+										double v = (spd < v_lat_lim) ? spd : v_lat_lim;
+										double L = 2.0 * Pi * R;
+										stunt_p1 = R;
+										stunt_ramp = 0.70;
+										stunt_duration = L / v + stunt_ramp;
+										if( stunt_duration < 2.2 ) stunt_duration = 2.2;
+									}
+									else if( stunt_type == 2 )
+									{	// 8 字绕飞：右圆+左圆，中心速度连续不停顿
+										double R = constrain( p1, 20.0, 150.0 );
+										double v_lat_lim = safe_sqrt( 130.0 * R );
+										double v = (spd < v_lat_lim) ? spd : v_lat_lim;
+										double L = 4.0 * Pi * R;
+										stunt_p1 = R;
+										stunt_ramp = 0.75;
+										stunt_duration = L / v + stunt_ramp;
+										if( stunt_duration < 3.6 ) stunt_duration = 3.6;
+									}
+									else if( stunt_type == 3 )
+									{	// 波浪起伏：前飞 D cm + 正弦起伏 ±A cm（按实测激光高度安全限幅）
+										double D = constrain( p1, 40.0, 300.0 );
+										double A = constrain( p2, 15.0, 60.0 );
+										double max_up = maxHeight - 15.0 - cur_laser_z;
+										double max_dn = cur_laser_z - 25.0;
+										double safe_A = (max_up < max_dn) ? max_up : max_dn;
+										if( safe_A < 10.0 ) safe_A = 10.0;
+										if( A > safe_A ) A = safe_A;
+										double v_xy = (spd < 75.0) ? spd : 75.0;
+										stunt_p1 = D;
+										stunt_p2 = A;
+										stunt_ramp = 0.70;
+										double t_xy = D / v_xy + stunt_ramp;
+										double t_z  = (2.0 * Pi * A) / 40.0 + stunt_ramp;
+										stunt_duration = (t_xy > t_z) ? t_xy : t_z;
+										if( stunt_duration < 2.2 ) stunt_duration = 2.2;
+									}
+									else if( stunt_type == 4 )
+									{	// 螺旋上升/下降：XY 连续画圆同时 Z 平滑升降
+										double R = constrain( p1, 20.0, 150.0 );
+										bool is_down = (stunt_dir == 2);
+										double H_req = constrain( p2, 20.0, 120.0 );
+										double max_vert = is_down ? (cur_laser_z - 25.0) : (maxHeight - 15.0 - cur_laser_z);
+										if( max_vert < 0.0 ) max_vert = 0.0;
+										double H = (H_req < max_vert) ? H_req : max_vert;
+										double v_lat_lim = safe_sqrt( 130.0 * R );
+										double v = (spd < v_lat_lim) ? spd : v_lat_lim;
+										double L = 2.0 * Pi * R;
+										stunt_p1 = R;
+										stunt_p2 = H;
+										stunt_ramp = 0.75;
+										double t_xy = L / v + stunt_ramp;
+										double t_z  = (H > 1.0) ? (H / 35.0 + stunt_ramp) : 0.0;
+										stunt_duration = (t_xy > t_z) ? t_xy : t_z;
+										if( stunt_duration < 2.5 ) stunt_duration = 2.5;
+									}
+									else if( stunt_type == 5 )
+									{	// 空中菱形：4 段 45° 斜线（每段 C2 顺滑加减速，转角利落无停顿）
+										double side = constrain( p1, 25.0, 200.0 );
+										double v = (spd < 75.0) ? spd : 75.0;
+										stunt_p1 = side;
+										stunt_leg_ramp = 0.45;
+										stunt_leg_T = side / v + stunt_leg_ramp;
+										if( stunt_leg_T < 1.0 ) stunt_leg_T = 1.0;
+										stunt_duration = 4.0 * stunt_leg_T;
+									}
+									else if( stunt_type == 6 )
+									{	// 炫彩陀螺秀：原地锁点连续匀速旋转 N 圈 + 每 90° 自动切换七彩大灯
+										double turns = constrain( (double)((int)(p1 + 0.5)), 1.0, 5.0 );
+										double max_yaw_deg = constrain( (double)getAttCtrlCfg()->maxYSp[0] * 0.62, 35.0, 110.0 );
+										double omega = degree2rad( max_yaw_deg );
+										stunt_p1 = turns;
+										stunt_ramp = 0.60;
+										stunt_duration = (2.0 * Pi * turns) / omega + stunt_ramp;
+									}
+									else
+									{
+										studio_msg.cmd = 0;
+										PZStudio_Ack(PZStudio_Stunt, 1);
+										break;
+									}
+
+									stunt_start_time = TIME::now();
+									stunt_stage = 1;
+									break;
+								}
+								case 1: {	// 阶段 1：50Hz 连续解析轨迹 + OffBoard 闭环位置/速度/加速度前馈
+									double t = stunt_start_time.get_pass_time();
+									bool finished = (t >= stunt_duration);
+									if( finished )
+										t = stunt_duration;
+
+									double f = 0, l = 0, z = 0;
+									double vf = 0, vl = 0, vz = 0;
+									double af = 0, al = 0, az = 0;
+
+									if( stunt_type == 1 )
+									{	// 绕圆
+										double u = 0, du = 0, ddu = 0;
+										eval_c2_profile( t, stunt_duration, stunt_ramp, &u, &du, &ddu );
+										double s_left = (stunt_dir == 2) ? 1.0 : -1.0;
+										double R = stunt_p1;
+										double th = 2.0 * Pi * u;
+										double s_th = sin(th), c_th = cos(th);
+										double w = 2.0 * Pi;
+										double df  = w * R * c_th;
+										double dl  = w * s_left * R * s_th;
+										double ddf = -w * w * R * s_th;
+										double ddl =  w * w * s_left * R * c_th;
+										f  = R * s_th;
+										l  = s_left * R * (1.0 - c_th);
+										vf = df * du;
+										vl = dl * du;
+										af = ddf * du * du + df * ddu;
+										al = ddl * du * du + dl * ddu;
+									}
+									else if( stunt_type == 2 )
+									{	// 8 字绕飞（右圆 u in [0,0.5]，左圆 u in (0.5,1]，交叉处横向加速度平滑过渡）
+										double u = 0, du = 0, ddu = 0;
+										eval_c2_profile( t, stunt_duration, stunt_ramp, &u, &du, &ddu );
+										double R = stunt_p1;
+										bool first_half = (u <= 0.5);
+										double s_left = first_half ? -1.0 : 1.0;
+										double th = 4.0 * Pi * (first_half ? u : (u - 0.5));
+										double s_th = sin(th), c_th = cos(th);
+										double w = 4.0 * Pi;
+										double df  = w * R * c_th;
+										double dl  = w * s_left * R * s_th;
+										double ddf = -w * w * R * s_th;
+										double ddl =  w * w * s_left * R * c_th;
+										double dist_mid = fabs(u - 0.5);
+										if( dist_mid < 0.04 )
+											ddl *= sin( 0.5 * Pi * (dist_mid / 0.04) );
+										f  = R * s_th;
+										l  = s_left * R * (1.0 - c_th);
+										vf = df * du;
+										vl = dl * du;
+										af = ddf * du * du + df * ddu;
+										al = ddl * du * du + dl * ddu;
+									}
+									else if( stunt_type == 3 )
+									{	// 波浪起伏
+										double u = 0, du = 0, ddu = 0;
+										eval_c2_profile( t, stunt_duration, stunt_ramp, &u, &du, &ddu );
+										double D = stunt_p1;
+										double A = stunt_p2;
+										double th = 2.0 * Pi * u;
+										double s_th = sin(th), c_th = cos(th);
+										double w = 2.0 * Pi;
+										double dz  = w * A * c_th;
+										double ddz = -w * w * A * s_th;
+										f  = D * u;
+										z  = A * s_th;
+										vf = D * du;
+										af = D * ddu;
+										vz = dz * du;
+										az = ddz * du * du + dz * ddu;
+									}
+									else if( stunt_type == 4 )
+									{	// 螺旋上升/下降
+										double u = 0, du = 0, ddu = 0;
+										eval_c2_profile( t, stunt_duration, stunt_ramp, &u, &du, &ddu );
+										double R = stunt_p1;
+										double H = stunt_p2;
+										double v_sign = (stunt_dir == 2) ? -1.0 : 1.0;
+										double th = 2.0 * Pi * u;
+										double s_th = sin(th), c_th = cos(th);
+										double w = 2.0 * Pi;
+										double df  = w * R * c_th;
+										double dl  = -w * R * s_th;
+										double ddf = -w * w * R * s_th;
+										double ddl = -w * w * R * c_th;
+										f  = R * s_th;
+										l  = -R * (1.0 - c_th);
+										z  = v_sign * H * u;
+										vf = df * du;
+										vl = dl * du;
+										vz = v_sign * H * du;
+										af = ddf * du * du + df * ddu;
+										al = ddl * du * du + dl * ddu;
+										az = v_sign * H * ddu;
+									}
+									else if( stunt_type == 5 )
+									{	// 空中菱形（4 段 45° 斜线顺滑串联）
+										double d = stunt_p1 * 0.7071067811865476;
+										const double cf[5] = { 0.0, d, 2.0*d, d, 0.0 };
+										const double cl[5] = { 0.0, -d, 0.0, d, 0.0 };
+										int leg = (int)(t / stunt_leg_T);
+										if( leg > 3 ) leg = 3;
+										double local_t = t - leg * stunt_leg_T;
+										double u = 0, du = 0, ddu = 0;
+										eval_c2_profile( local_t, stunt_leg_T, stunt_leg_ramp, &u, &du, &ddu );
+										double df = cf[leg + 1] - cf[leg];
+										double dl = cl[leg + 1] - cl[leg];
+										f  = cf[leg] + df * u;
+										l  = cl[leg] + dl * u;
+										vf = df * du;
+										vl = dl * du;
+										af = df * ddu;
+										al = dl * ddu;
+									}
+									else if( stunt_type == 6 )
+									{	// 炫彩陀螺秀（原地锁点 + 连续顺时针旋转 + 机载七彩灯光）
+										double u = 0, du = 0, ddu = 0;
+										eval_c2_profile( t, stunt_duration, stunt_ramp, &u, &du, &ddu );
+										double total_rad = 2.0 * Pi * stunt_p1;
+										double theta = total_rad * u;
+										double omega_cur = total_rad * du;
+										Attitude_Control_set_Target_Yaw_Offboard( stunt_yaw0 - theta, -omega_cur, 0.02 );
+										static const uint8_t rainbow_pct[4][3] = {
+											{  5, 65, 91 },	// Sky Blue
+											{ 66, 33, 97 },	// Violet
+											{  6, 73, 51 },	// Emerald
+											{ 96, 62,  4 },	// Amber
+										};
+										int8_t led_idx = (int8_t)(((int)(theta / (0.5 * Pi))) % 4);
+										if( led_idx != stunt_last_led_idx )
+										{
+											stunt_last_led_idx = led_idx;
+											setLedManualCtrl( rainbow_pct[led_idx][0], rainbow_pct[led_idx][1], rainbow_pct[led_idx][2], false, 0 );
+										}
+									}
+
+									double px_enu = BodyHeading2ENU_x( f,  l,  stunt_sin_yaw, stunt_cos_yaw );
+									double py_enu = BodyHeading2ENU_y( f,  l,  stunt_sin_yaw, stunt_cos_yaw );
+									double vx_enu = BodyHeading2ENU_x( vf, vl, stunt_sin_yaw, stunt_cos_yaw );
+									double vy_enu = BodyHeading2ENU_y( vf, vl, stunt_sin_yaw, stunt_cos_yaw );
+									double ax_enu = BodyHeading2ENU_x( af, al, stunt_sin_yaw, stunt_cos_yaw );
+									double ay_enu = BodyHeading2ENU_y( af, al, stunt_sin_yaw, stunt_cos_yaw );
+
+									Position_Control_set_TargetPosVelAccXY_OffBoard(
+										stunt_origin.x + px_enu, stunt_origin.y + py_enu,
+										vx_enu, vy_enu, ax_enu, ay_enu, 0.02 );
+									Position_Control_set_TargetPosVelAccZ_OffBoard(
+										stunt_origin.z + z, vz, az, 0.02 );
+									if( stunt_type != 6 )
+										Attitude_Control_set_YawLock();
+
+									if( finished )
+									{
+										stunt_end_pos.x = stunt_origin.x + px_enu;
+										stunt_end_pos.y = stunt_origin.y + py_enu;
+										stunt_end_pos.z = stunt_origin.z + z;
+										stunt_settle_time = TIME::now();
+										stunt_stage = 2;
+									}
+									break;
+								}
+								case 2: {	// 阶段 2：终点平滑收敛 0.35s 后锁定悬停并回传完成
+									Position_Control_set_TargetPosVelAccXY_OffBoard(
+										stunt_end_pos.x, stunt_end_pos.y, 0, 0, 0, 0, 0.02 );
+									Position_Control_set_TargetPosVelAccZ_OffBoard(
+										stunt_end_pos.z, 0, 0, 0.02 );
+									if( stunt_type == 6 )
+										Attitude_Control_set_Target_Yaw_Offboard( stunt_yaw0, 0, 0.02 );
+									else
+										Attitude_Control_set_YawLock();
+
+									if( stunt_settle_time.get_pass_time() >= 0.35 )
+									{
+										Position_Control_set_XYLock();
+										Position_Control_set_ZLock();
+										Attitude_Control_set_YawLock();
+										stunt_stage = 0;
+										studio_msg.cmd = 0;
+										PZStudio_Ack(PZStudio_Stunt, 1);
+									}
+									break;
+								}
+								default: {
+									stunt_stage = 0;
+									Position_Control_set_XYLock();
+									Position_Control_set_ZLock();
+									Attitude_Control_set_YawLock();
+									studio_msg.cmd = 0;
+									break;
+								}
+							}
+							break;
+						}
 						default: {
 							Position_Control_set_ZLock();
 							Position_Control_set_XYLock();
@@ -2303,6 +2695,7 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 		{	//手动飞行模式（包含定高定点控制）
 			Manual_Mode:
 			abort_flip_to_safe();
+			abort_stunt_to_safe();
 			if( rc.available )
 			{				
 				/*判断退出模式*/

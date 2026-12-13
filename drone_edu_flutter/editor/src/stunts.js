@@ -270,3 +270,62 @@ export function planStuntTrajectory(blockId, params = {}, currentAltCm = 100) {
       return null;
   }
 }
+
+/**
+ * Builds the compact 0x2A (PZStudio_Stunt) on-board continuous trajectory command payload
+ * matching firmware M35_Auto1.cpp case 15 (50Hz closed-loop Pos+Vel+Acc OffBoard tracking).
+ */
+export function buildStuntCommandPayload(blockId, params = {}, currentAltCm = 100, speedCm = 50) {
+  const altCm = Math.max(25, Math.min(280, Number(currentAltCm) || 100));
+  const spd = Math.round(clampNum(speedCm, 25, 85, 50));
+
+  switch (blockId) {
+    case 'stunt_circle': {
+      const dir = String(params.DIRECTION || 'clockwise') === 'counterclockwise' ? 2 : 1;
+      const rCm = Math.round(clampNum(params.RADIUS, 20, 200, 60));
+      const v = Math.min(spd, Math.sqrt(135 * rCm));
+      const sec = Math.max(2.2, (2 * Math.PI * rCm) / v + 0.70) + 0.35;
+      return { TYPE: 1, DIR: dir, P1: rCm, P2: 0, SPEED: spd, EST_MS: Math.round(sec * 1000) };
+    }
+    case 'stunt_figure_eight': {
+      const rCm = Math.round(clampNum(params.RADIUS, 20, 150, 50));
+      const v = Math.min(spd, Math.sqrt(130 * rCm));
+      const sec = Math.max(3.6, (4 * Math.PI * rCm) / v + 0.75) + 0.35;
+      return { TYPE: 2, DIR: 1, P1: rCm, P2: 0, SPEED: spd, EST_MS: Math.round(sec * 1000) };
+    }
+    case 'stunt_wave': {
+      const dCm = Math.round(clampNum(params.DISTANCE, 40, 300, 120));
+      const reqAmp = Math.round(clampNum(params.HEIGHT, 15, 60, 30));
+      const maxSafeAmp = Math.max(10, Math.min(280 - altCm, altCm - 25));
+      const aCm = Math.round(Math.min(reqAmp, maxSafeAmp));
+      const v = Math.min(spd, 75);
+      const sec = Math.max(2.2, dCm / v + 0.70, (2 * Math.PI * aCm) / 40 + 0.70) + 0.35;
+      return { TYPE: 3, DIR: 1, P1: dCm, P2: aCm, SPEED: spd, EST_MS: Math.round(sec * 1000) };
+    }
+    case 'stunt_helix': {
+      const isDown = String(params.DIRECTION || 'up') === 'down';
+      const dir = isDown ? 2 : 1;
+      const rCm = Math.round(clampNum(params.RADIUS, 20, 150, 50));
+      const reqH = Math.round(clampNum(params.HEIGHT, 20, 120, 60));
+      const maxVert = isDown ? Math.max(0, altCm - 25) : Math.max(0, 280 - altCm);
+      const hCm = Math.round(Math.min(reqH, maxVert));
+      const v = Math.min(spd, Math.sqrt(130 * rCm));
+      const sec = Math.max(2.5, (2 * Math.PI * rCm) / v + 0.75, hCm > 1 ? hCm / 35 + 0.75 : 0) + 0.35;
+      return { TYPE: 4, DIR: dir, P1: rCm, P2: hCm, SPEED: spd, EST_MS: Math.round(sec * 1000) };
+    }
+    case 'stunt_diamond': {
+      const sideCm = Math.round(clampNum(params.SIZE, 25, 200, 60));
+      const v = Math.min(spd, 75);
+      const legSec = Math.max(1.0, sideCm / v + 0.45);
+      const sec = 4 * legSec + 0.35;
+      return { TYPE: 5, DIR: 1, P1: sideCm, P2: 0, SPEED: spd, EST_MS: Math.round(sec * 1000) };
+    }
+    case 'stunt_spin_show': {
+      const turns = Math.round(clampNum(params.TURNS, 1, 5, 2));
+      const sec = (turns * 360) / 49.6 + 0.60 + 0.35;
+      return { TYPE: 6, DIR: 1, P1: turns, P2: 0, SPEED: spd, EST_MS: Math.round(sec * 1000) };
+    }
+    default:
+      return null;
+  }
+}

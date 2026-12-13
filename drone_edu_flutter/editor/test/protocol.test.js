@@ -4,6 +4,7 @@ import { createBluetooth } from '../src/bluetooth.js';
 import { createExecution } from '../src/Execution.js';
 import * as protocol from '../src/drone-api.js';
 import { TEMPLATE_WORKSPACES } from '../src/templates.js';
+import { buildStuntCommandPayload } from '../src/stunts.js';
 import { lineLabDefaults, lineLabKeys, readSimVision } from '../src/vision.js';
 
 function packet(command, payload = []) {
@@ -482,4 +483,33 @@ test('PZ Bluetooth uses the original flight command frames and cleans up disconn
   assert.equal(notifying, false);
   assert.equal(bluetooth.snapshot().devices[0].connected, false);
 
+});
+
+test('0x2A continuous stunt protocol encodes all 6 stunt types and safety clamps correctly', async t => {
+  t.mock.method(console, 'log', () => {});
+  const sent = [];
+  protocol.setProtocolWriteCharacteristic({
+    async writeValue(bytes) {
+      sent.push(Array.from(bytes));
+    },
+  });
+  t.after(() => protocol.setProtocolWriteCharacteristic(null));
+
+  const cases = [
+    ['stunt_circle', { DIRECTION: 'clockwise', RADIUS: 60 }, 100, 50, [1, 1, 0, 60, 0, 0, 0, 50]],
+    ['stunt_circle', { DIRECTION: 'counterclockwise', RADIUS: 120 }, 100, 60, [1, 2, 0, 120, 0, 0, 0, 60]],
+    ['stunt_figure_eight', { RADIUS: 50 }, 100, 55, [2, 1, 0, 50, 0, 0, 0, 55]],
+    ['stunt_wave', { DISTANCE: 120, HEIGHT: 30 }, 100, 50, [3, 1, 0, 120, 0, 30, 0, 50]],
+    ['stunt_helix', { DIRECTION: 'up', RADIUS: 50, HEIGHT: 60 }, 100, 50, [4, 1, 0, 50, 0, 60, 0, 50]],
+    ['stunt_helix', { DIRECTION: 'down', RADIUS: 50, HEIGHT: 80 }, 60, 50, [4, 2, 0, 50, 0, 35, 0, 50]],
+    ['stunt_diamond', { SIZE: 60 }, 100, 50, [5, 1, 0, 60, 0, 0, 0, 50]],
+    ['stunt_spin_show', { TURNS: 2 }, 100, 50, [6, 1, 0, 2, 0, 0, 0, 50]],
+  ];
+
+  for (const [id, params, altCm, spdCm, expectedPayload] of cases) {
+    const payload = buildStuntCommandPayload(id, params, altCm, spdCm);
+    assert.ok(payload && payload.EST_MS >= 2000, `Expected valid payload for ${id}`);
+    await protocol.stuntAction(payload.TYPE, payload.DIR, payload.P1, payload.P2, payload.SPEED);
+    assert.deepEqual(sent.at(-1), packet(0x2a, expectedPayload));
+  }
 });

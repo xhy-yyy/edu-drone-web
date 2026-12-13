@@ -165,6 +165,31 @@ export async function flipDrone(direction = 'back') {
   return sendBluetoothData(data, `空中翻滚(0x29) - ${labels[dirByte] || '后空翻'}`);
 }
 
+// 连续轨迹特技指令 0x2A (PZStudio_Stunt)：50Hz 机载闭环位置+速度+加速度前馈，平滑无打点停顿
+// type: 1=绕圆 2=8字 3=波浪 4=螺旋 5=菱形 6=炫彩陀螺秀
+export async function stuntAction(stuntType, dir = 1, param1 = 0, param2 = 0, speedCm = 0) {
+  const tCode = Math.max(1, Math.min(6, Math.round(Number(stuntType) || 1)));
+  const dCode = Math.max(0, Math.min(255, Math.round(Number(dir) || 0)));
+  const p1 = clampUint16(param1, 0);
+  const p2 = clampUint16(param2, 0);
+  const spd = clampUint16(speedCm, 0);
+  const data = new Uint8Array(16);
+  data.set([
+    0xAA, 0xFA, 0x2A,
+    tCode, dCode,
+    (p1 >> 8) & 0xFF, p1 & 0xFF,
+    (p2 >> 8) & 0xFF, p2 & 0xFF,
+    (spd >> 8) & 0xFF, spd & 0xFF,
+    0x00, 0x00, 0x00, 0x00,
+  ]);
+  data[15] = calculateChecksum(data);
+  const labels = { 1: '绕圆', 2: '8字', 3: '波浪', 4: '螺旋', 5: '菱形', 6: '炫彩陀螺秀' };
+  return sendBluetoothData(
+    data,
+    `连续特技(0x2A) - ${labels[tCode] || tCode} dir:${dCode} p1:${p1} p2:${p2} spd:${spd}cm/s`,
+  );
+}
+
 // 修复：解锁怠速指令 - 确保16字节格式和正确的校验码
 export async function unlockDrone() {
   const data = new Uint8Array(16);

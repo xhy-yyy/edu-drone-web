@@ -50,7 +50,7 @@ const droneBlockDefinitions = [
   { id: 'rotate_drone', nameKey: 'blockly.rotateDrone', category: '动作', color: '#9C27B0', inputs: [ { key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: 'clockwise', options: [{ value: 'clockwise', labelKey: 'blockly.clockwise' }, { value: 'counterclockwise', labelKey: 'blockly.counterclockwise' }] }, { key: 'ANGLE', labelKey: 'blockly.angle', type: 'number', value: 90 } ] },
   { id: 'land_drone', nameKey: 'blockly.landDrone', category: '动作', color: '#FF9800', inputs: [{ key: 'SPEED', labelKey: 'blockly.speed', type: 'number', value: 30 }] },
   { id: 'emergency_stop', nameKey: 'blockly.emergencyStop', category: '动作', color: '#F44336', inputs: [] },
-  // 特技动作：基于飞控 0x24 三轴同步航点 / 0x25 旋转 / 0x26 RGB 组合实现（真机 + 3D 模拟全支持）
+  // 特技动作：优先使用 0x2A 机载 50Hz 连续闭环轨迹（平滑无停顿），旧固件自动降级 0x24/0x25/0x26（真机 + 3D 模拟全支持）
   {
     id: 'stunt_circle',
     nameKey: 'blockly.stuntCircle',
