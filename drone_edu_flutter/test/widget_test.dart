@@ -1,12 +1,309 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:drone_edu_flutter/main.dart';
 import 'package:drone_edu_flutter/workspace/workspace.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('vision shows tag status and gates ground photo on telemetry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    late WorkspaceController controller;
+    final actions = <String>[];
+    final selectedModes = <String?>[];
+    final selectedTags = <String?>[];
+    final selectedLab = <List<int>>[];
+    await tester.pumpWidget(
+      DroneEduApp(editorBuilder: (workspace) {
+        controller = workspace;
+        controller.sender = (action, value) {
+          actions.add(action);
+          if (action == 'setGroundCameraMode') selectedModes.add(value);
+          if (action == 'setVisionDemoTag') selectedTags.add(value);
+          if (action == 'setGroundLineLab') {
+            selectedLab.add((jsonDecode(value!) as List).cast<int>());
+          }
+        };
+        return const SizedBox();
+      }),
+    );
+    void sendVision(
+      Map<String, dynamic> vision, {
+      bool armed = false,
+      bool simulating = false,
+      Map<String, num> readings = const {},
+    }) {
+      controller.receive(jsonEncode({
+        'event': 'state',
+        'connected': 'PZ-TEST',
+        'armed': armed,
+        'simulating': simulating,
+        'readings': readings,
+        'sensors': [],
+        'devices': [],
+        'vision': vision,
+      }));
+    }
+
+    sendVision({'telemetry': 'waiting'});
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('OpenMV 视觉与拍照'));
+    await tester.pumpAndSettle();
+    final takePhoto = find.widgetWithText(FilledButton, 'OpenMV 拍照');
+    final aprilMode = find.widgetWithText(OutlinedButton, 'AprilTag 模式');
+    final lineMode = find.widgetWithText(OutlinedButton, '巡线模式');
+    expect(find.text('已连接，等待首帧视觉遥测'), findsOneWidget);
+    // Connected & disarmed enables photo capture immediately (including handheld testing)
+    expect(tester.widget<FilledButton>(takePhoto).onPressed, isNotNull);
+
+    sendVision({'telemetry': 'available'}, armed: true);
+    await tester.pump();
+    expect(find.text('已开始读取，暂未检测到标签'), findsOneWidget);
+    expect(tester.widget<FilledButton>(takePhoto).onPressed, isNull);
+    expect(tester.widget<OutlinedButton>(aprilMode).onPressed, isNull);
+
+    sendVision({
+      'telemetry': 'available',
+      'tagId': 0,
+      'frontMode': 'color',
+      'frontValue': 0,
+      'groundReported': true,
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('已识别标签 #0'), findsOneWidget);
+    expect(find.text('前视相机（选配）'), findsNothing);
+    expect(find.text('前视色块计数'), findsNothing);
+    expect(lineMode, findsNothing);
+    await tester.tap(aprilMode);
+    expect(selectedModes, ['downLine']);
+
+    sendVision({'telemetry': 'waiting', 'modeSwitching': true});
+    await tester.pumpAndSettle();
+    expect(find.text('正在等待飞控确认相机设置'), findsOneWidget);
+    expect(find.text('黑线地面测试'), findsNothing);
+    expect(tester.widget<OutlinedButton>(aprilMode).onPressed, isNull);
+    expect(lineMode, findsNothing);
+
+    sendVision({'telemetry': 'waiting', 'modeError': '飞控确认超时'});
+    await tester.pumpAndSettle();
+    expect(find.text('相机设置未确认'), findsOneWidget);
+    expect(find.text('飞控确认超时'), findsOneWidget);
+    expect(find.text('黑线地面测试'), findsNothing);
+
+    sendVision({'telemetry': 'available', 'downMode': 'line'});
+    await tester.pumpAndSettle();
+    expect(aprilMode, findsNothing);
+    expect(find.text('巡线模式 · 飞控已确认'), findsOneWidget);
+    expect(find.text('黑线地面测试'), findsOneWidget);
+    expect(find.textContaining('OpenMV 板上的绿灯'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, '巡线 LAB 阈值'));
+    await tester.pumpAndSettle();
+    final lMin = find.byType(TextFormField).first;
+    final applyLab = find.widgetWithText(FilledButton, '应用');
+    final lMax = find.byType(EditableText).at(1);
+    expect(tester.widget<EditableText>(lMax).controller.text, '35');
+    await tester.tap(find.text('原厂阈值'));
+    await tester.pump();
+    expect(tester.widget<EditableText>(lMax).controller.text, '4');
+    await tester.tap(find.text('黑线预设'));
+    await tester.pump();
+    expect(tester.widget<EditableText>(lMax).controller.text, '35');
+    expect(selectedLab, isEmpty);
+    await tester.enterText(lMin, '36');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(applyLab).onPressed, isNull);
+    await tester.enterText(lMin, '1');
+    await tester.pump();
+    await tester.tap(applyLab);
+    await tester.pumpAndSettle();
+    expect(selectedLab, [[1, 35, -20, 20, -20, 20]]);
+    sendVision({'telemetry': 'available', 'downMode': 'line', 'lineLab': selectedLab.single});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('飞控已确认 · L 1–35'), findsOneWidget);
+    await tester.tap(lineMode);
+    expect(selectedModes, ['downLine', 'downTag']);
+
+    sendVision({'telemetry': 'available', 'downMode': 'tag', 'lineLab': selectedLab.single});
+    await tester.pumpAndSettle();
+    expect(aprilMode, findsOneWidget);
+    expect(find.text('AprilTag 模式 · 飞控已确认'), findsOneWidget);
+    expect(find.text('黑线地面测试'), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, '巡线 LAB 阈值'), findsNothing);
+    expect(find.textContaining('飞控已确认 · L 1–35'), findsNothing);
+    await tester.tap(takePhoto);
+    expect(actions, contains('capturePhoto'));
+    expect(find.textContaining('模拟识别 AprilTag'), findsNothing);
+    expect(find.text('选择 AprilTag'), findsNothing);
+
+    sendVision({
+      'telemetry': 'stale',
+      'photoStatus': 'receiving',
+      'photoStage': 'transferring',
+      'photoFragments': 2,
+      'photoBytes': 256,
+    });
+    await tester.pump();
+    expect(find.text('拍照期间暂停读取标签'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '拍照模式'), findsOneWidget);
+    expect(find.text('正在回传照片 · 2 片 (0.3 KB)'), findsOneWidget);
+    final cancelBtn = find.widgetWithText(OutlinedButton, '取消拍照');
+    expect(cancelBtn, findsOneWidget);
+    await tester.tap(cancelBtn);
+    expect(actions, contains('cancelPhoto'));
+
+    sendVision({
+      'telemetry': 'waiting',
+      'photoStatus': 'complete',
+      'photoBytes': 2048,
+      'photoDurationMs': 1500,
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('已连接，等待首帧视觉遥测'), findsOneWidget);
+    expect(find.text('照片已接收 · 2.0 KB · 1.5s'), findsOneWidget);
+    expect(tester.widget<FilledButton>(takePhoto).onPressed, isNotNull);
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    final arenaLight = find.byKey(const ValueKey('arena-sim-led'));
+    expect(arenaLight, findsNothing);
+    sendVision({}, simulating: true, readings: {'ledR': 14, 'ledG': 165, 'ledB': 233});
+    await tester.pump();
+    // Top-left simulated LED & speed overlays are intentionally omitted during 3D simulation
+    expect(arenaLight, findsNothing);
+    expect(find.text('仿真机灯'), findsNothing);
+    await tester.tap(find.text('选择 AprilTag'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final tagInput = find.byType(TextFormField);
+    final applyTag = find.widgetWithText(FilledButton, '应用');
+    expect(find.text('移除标签'), findsNothing);
+    await tester.enterText(tagInput, '587');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(applyTag).onPressed, isNull);
+    await tester.enterText(tagInput, '0');
+    await tester.pump();
+    await tester.tap(applyTag);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(selectedTags, ['0']);
+
+    sendVision({'demoTagId': 0}, simulating: true, readings: {'ledR': 14, 'ledG': 165, 'ledB': 233});
+    await tester.pump();
+    await tester.tap(find.text('AprilTag #0'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(tagInput, '586');
+    await tester.pump();
+    await tester.tap(applyTag);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(selectedTags, ['0', '586']);
+
+    sendVision({'demoTagId': 586}, simulating: true, readings: {'ledR': 14, 'ledG': 165, 'ledB': 233});
+    await tester.pump();
+    expect(find.text('AprilTag #586'), findsOneWidget);
+
+    sendVision({'demoTagId': 4}, simulating: true, readings: {'ledR': 0, 'ledG': 255, 'ledB': 0});
+    await tester.pump();
+    expect(find.text('AprilTag #4'), findsOneWidget);
+    expect(arenaLight, findsNothing);
+    await tester.tap(find.text('AprilTag #4'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('移除标签'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(selectedTags, ['0', '586', '-1']);
+
+    sendVision({}, simulating: true, readings: {'ledR': 14, 'ledG': 165, 'ledB': 233});
+    await tester.pump();
+    expect(find.text('选择 AprilTag'), findsOneWidget);
+    expect(arenaLight, findsNothing);
+    // One-click OpenMV mode switcher must be hidden while simulating so it cannot conflict with running blocks
+    expect(find.text('仿真 AprilTag 模式'), findsNothing);
+    expect(find.text('仿真巡线模式'), findsNothing);
+    sendVision({'simCameraMode': 'line'}, simulating: true, readings: {'simLineDetected': 1});
+    await tester.pump();
+    expect(find.text('仿真巡线模式'), findsNothing);
+    expect(find.text('已识别线路'), findsOneWidget);
+    await tester.tap(find.text('仿真 LAB'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('仿真地面测试线的 LAB 值'), findsOneWidget);
+  });
+
+  testWidgets('fullscreen tag editor accepts keyboard input and changes while idle', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    late WorkspaceController controller;
+    final actions = <(String, String?)>[];
+    await tester.pumpWidget(
+      DroneEduApp(editorBuilder: (workspace) {
+        controller = workspace;
+        controller.sender = (action, value) => actions.add((action, value));
+        return const SizedBox();
+      }),
+    );
+    void sendSimulation(int id, {bool simulating = false}) {
+      controller.receive(jsonEncode({
+        'event': 'state',
+        'connected': 'PZ-TEST',
+        'simulating': simulating,
+        'vision': {'demoTagId': id},
+        'readings': <String, num>{},
+        'sensors': [],
+        'devices': [],
+      }));
+    }
+
+    sendSimulation(4);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('大屏 3D 试飞场'));
+    await tester.pumpAndSettle();
+    expect(find.text('AprilTag #4'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    expect(actions, contains(('keyDown', '2')));
+
+    await tester.tap(find.text('AprilTag #4'));
+    await tester.pumpAndSettle();
+    final input = find.byType(TextFormField);
+    final editable = find.descendant(of: input, matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
+    expect(actions, isNot(contains(('keyDown', '7'))));
+    await tester.enterText(input, '37');
+    await tester.pump();
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+    expect(actions, contains(('setVisionDemoTag', '37')));
+
+    sendSimulation(37, simulating: true);
+    await tester.pump();
+    await tester.tap(find.text('AprilTag #37').hitTestable());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(input, '586');
+    sendSimulation(37);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+    expect(actions, contains(('setVisionDemoTag', '586')));
+    sendSimulation(586);
+    await tester.pumpAndSettle();
+    expect(find.text('AprilTag #586'), findsOneWidget);
+  });
+
   testWidgets(
     'disconnected controls are disabled and the UI switches languages',
     (tester) async {
@@ -149,11 +446,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(invoked, contains(('template', 'square')));
 
+      await tester.tap(find.byTooltip('教学示例模板'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('传感器监测'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('巡线 LAB 空中识线'));
+      await tester.pumpAndSettle();
+      expect(invoked, contains(('template', 'vision_line_lab')));
+
       // Open Code Preview modal
       await tester.tap(find.byTooltip('查看生成代码'));
       await tester.pumpAndSettle();
       expect(find.text('生成的 JavaScript 代码'), findsOneWidget);
       expect(find.textContaining('take_off'), findsOneWidget);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('OpenMV 视觉与拍照'));
+      await tester.pumpAndSettle();
+      expect(find.text('OpenMV 拍照'), findsOneWidget);
+      expect(find.textContaining('模拟识别 AprilTag'), findsNothing);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
 

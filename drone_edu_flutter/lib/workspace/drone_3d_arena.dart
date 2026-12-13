@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 
+import 'april_tag.dart';
+
 /// Camera mode for the 3D Flight Arena.
 enum ArenaCameraMode {
   orbit, // Interactive 3D orbital camera tracking the drone (drag to rotate)
@@ -48,6 +50,11 @@ class _ArenaSceneState extends ChangeNotifier {
   bool airborne = false;
   bool armed = false;
   bool activeLink = false;
+  bool simulating = false;
+  bool demoLinePlaced = false;
+  bool visualDetected = false;
+  int demoTagId = -1;
+  List<(int, int)> demoTagWhiteCells = const [];
   Color ledColor = const Color(0xFF0EA5E9);
   List<FlightPoint3D> trail = const [];
   ArenaCameraMode mode = ArenaCameraMode.orbit;
@@ -76,6 +83,12 @@ class Drone3DArena extends StatefulWidget {
     this.armed = false,
     required this.executing,
     required this.simulating,
+    this.demoTagId = -1,
+    this.onEditDemoTag,
+    this.allowIdleDemoTag = false,
+    this.simCameraMode = 'tag',
+    this.simVisualDetected = false,
+    this.onSwitchSimCamera,
     required this.ledColor,
     required this.trail,
     this.timeScale = 1,
@@ -104,6 +117,12 @@ class Drone3DArena extends StatefulWidget {
   final bool armed;
   final bool executing;
   final bool simulating;
+  final int demoTagId;
+  final VoidCallback? onEditDemoTag;
+  final bool allowIdleDemoTag;
+  final String simCameraMode;
+  final bool simVisualDetected;
+  final VoidCallback? onSwitchSimCamera;
   final Color ledColor;
   final List<FlightPoint3D> trail;
   final double timeScale;
@@ -138,6 +157,10 @@ class _Drone3DArenaState extends State<Drone3DArena>
       widget.executing ||
       widget.simulating;
 
+  bool get _showsSimVision =>
+      widget.simulating ||
+      (widget.allowIdleDemoTag && !widget.armed && !widget.executing);
+
   // Oblique rear-3/4 chase azimuth (-24 deg off tail) looking forward over nose.
   static const double _chaseRearOffsetRad = -0.42;
   static const double _chaseElevationRad = 0.42;
@@ -155,6 +178,16 @@ class _Drone3DArenaState extends State<Drone3DArena>
     _scene.airborne = widget.altitude > 0.04;
     _scene.armed = widget.armed;
     _scene.activeLink = widget.connected || widget.simulating;
+    _scene.simulating = widget.simulating;
+    _scene.demoLinePlaced = _showsSimVision && widget.simCameraMode == 'line';
+    _scene.visualDetected = widget.simVisualDetected;
+    final tagId = _showsSimVision && !_scene.demoLinePlaced && widget.demoTagId <= aprilTag36h11MaxId
+        ? widget.demoTagId
+        : -1;
+    if (_scene.demoTagId != tagId) {
+      _scene.demoTagId = tagId;
+      _scene.demoTagWhiteCells = tagId >= 0 ? aprilTag36h11WhiteCells(tagId) : const [];
+    }
     _scene.ledColor = widget.ledColor;
     _scene.trail = widget.trail;
     _scene.preset = widget.scenePreset;
@@ -357,12 +390,18 @@ class _Drone3DArenaState extends State<Drone3DArena>
                       border: Border.all(color: const Color(0xFFCFE8F8)),
                     ),
                     child: Text(
-                      widget.activeCommand != null &&
-                              widget.activeCommand!.isNotEmpty
-                          ? '${widget.activeCommand!} · ${widget.speedMs.toStringAsFixed(2)}m/s'
-                          : widget.compact
-                          ? '${_t('高度', 'Alt')} ${widget.altitude.toStringAsFixed(2)}m'
-                          : '${_t('高度', 'Alt')} ${widget.altitude.toStringAsFixed(2)}m · ${_t('距原点', 'Home')} ${homeDist.toStringAsFixed(2)}m',
+                      () {
+                        final cmd = widget.activeCommand?.trim() ?? '';
+                        final hideRgbCmd = widget.simulating && cmd.startsWith('RGB(');
+                        if (cmd.isNotEmpty && !hideRgbCmd) {
+                          return widget.simulating
+                              ? cmd
+                              : '$cmd · ${widget.speedMs.toStringAsFixed(2)}m/s';
+                        }
+                        return widget.compact
+                            ? '${_t('高度', 'Alt')} ${widget.altitude.toStringAsFixed(2)}m'
+                            : '${_t('高度', 'Alt')} ${widget.altitude.toStringAsFixed(2)}m · ${_t('距原点', 'Home')} ${homeDist.toStringAsFixed(2)}m';
+                      }(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -443,6 +482,28 @@ class _Drone3DArenaState extends State<Drone3DArena>
               ],
             ),
           ),
+          if (widget.simulating && _scene.demoLinePlaced)
+            Positioned(
+              left: 8,
+              top: 34,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    child: Text(
+                      widget.simVisualDetected
+                          ? _t('已识别线路', 'Line detected')
+                          : _t('未识别线路', 'No line detected'),
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           // Bottom-left camera mode, 1:1 speed multiplier, zoom, reset & clear-trail controls
           if (widget.showControls)
             Positioned(
@@ -454,6 +515,19 @@ class _Drone3DArenaState extends State<Drone3DArena>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (_showsSimVision && widget.onEditDemoTag != null) ...[
+                      _MiniOverlayPill(
+                        icon: _scene.demoLinePlaced ? Icons.tune_rounded : Icons.qr_code_2_rounded,
+                        label: _scene.demoLinePlaced
+                            ? _t('仿真 LAB', 'Sim LAB')
+                            : _scene.demoTagId >= 0
+                            ? 'AprilTag #${_scene.demoTagId}'
+                            : _t('选择 AprilTag', 'Select AprilTag'),
+                        highlight: _scene.demoTagId >= 0,
+                        onTap: widget.onEditDemoTag!,
+                      ),
+                      const SizedBox(width: 5),
+                    ],
                     _MiniOverlayPill(
                       icon: Icons.videocam_rounded,
                       label: _cameraLabel(),
@@ -828,6 +902,17 @@ class _Drone3DArenaPainter extends CustomPainter {
 
     // 3.5 Preset Mission Objects (Target Pad / Obstacle Rings & Pillar / QR Matrix)
     _drawMissionObjects(canvas);
+    if (scene.demoTagId >= 0) _drawDemoAprilTag(canvas);
+    if (scene.demoLinePlaced) _drawSimulatedLine(canvas);
+    if (scene.simulating) {
+      _draw3DCircle(
+        canvas,
+        _Vec3(scene.droneX, scene.droneY, 0.014),
+        0.16 + scene.droneZ * 0.58,
+        stroke: scene.visualDetected ? const Color(0xFF059669) : const Color(0xAA0284C7),
+        strokeWidth: 1.2,
+      );
+    }
 
     // 4. 3D Flight Trajectory Ribbon + Floor Shadow Path
     _drawFlightTrail(canvas);
@@ -1078,6 +1163,82 @@ class _Drone3DArenaPainter extends CustomPainter {
     if (center != null) {
       _drawCachedLabel(canvas, label, center.screen + const Offset(0, -14), const Color(0xFF0F2942), 9.0);
     }
+  }
+
+  void _drawDemoAprilTag(Canvas canvas) {
+    // Outer white and black borders surround the six-by-six tag36h11 payload.
+    const cell = 0.064;
+    // The marker is centered on the simulation's takeoff point (0, 0).
+    const start = -5 * cell;
+    Path? square(int column, int row, int cells) {
+      final x = start + column * cell;
+      final y = start + (10 - row - cells) * cell;
+      final edge = cells * cell;
+      final a = _project(_Vec3(x, y, 0.012));
+      final b = _project(_Vec3(x + edge, y, 0.012));
+      final c = _project(_Vec3(x + edge, y + edge, 0.012));
+      final d = _project(_Vec3(x, y + edge, 0.012));
+      if (a == null || b == null || c == null || d == null) return null;
+      return Path()..addPolygon([a.screen, b.screen, c.screen, d.screen], true);
+    }
+
+    final paper = square(0, 0, 10);
+    final ink = square(1, 1, 8);
+    if (paper == null || ink == null) return;
+    ink.fillType = PathFillType.evenOdd;
+    for (final (column, row) in scene.demoTagWhiteCells) {
+      final whiteCell = square(column + 1, row + 1, 1);
+      if (whiteCell != null) ink.addPath(whiteCell, Offset.zero);
+    }
+
+    canvas.drawPath(paper, Paint()..color = Colors.white);
+    canvas.drawPath(ink, Paint()..color = const Color(0xFF0F172A));
+    canvas.drawPath(
+      paper,
+      Paint()
+        ..color = const Color(0xFF64748B)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9,
+    );
+    final label = _project(const _Vec3(start, start, 0.012));
+    if (label != null) {
+      _drawCachedLabel(canvas, 'AprilTag #${scene.demoTagId}', label.screen + const Offset(0, 3), const Color(0xFF0F172A), 10);
+    }
+  }
+
+  void _drawSimulatedLine(Canvas canvas) {
+    // Same ground test strip as readSimVision in the editor.
+    const startY = -1.5;
+    const endY = 2.5;
+    final near = _project(const _Vec3(0, startY, 0.012));
+    final far = _project(const _Vec3(0, endY, 0.012));
+    if (near == null || far == null) return;
+    canvas.drawLine(
+      near.screen,
+      far.screen,
+      Paint()
+        ..color = const Color(0xFF141414)
+        ..strokeWidth = ((near.scale + far.scale) * 0.04).clamp(2.0, 12.0),
+    );
+
+    if (!scene.simulating || !scene.visualDetected) return;
+    final radius = 0.16 + scene.droneZ * 0.58;
+    final lateralDistance = math.max(0.0, scene.droneX.abs() - 0.04);
+    final reach = math.sqrt(math.max(0.0, radius * radius - lateralDistance * lateralDistance));
+    final detectedStart = math.max(startY, scene.droneY - reach);
+    final detectedEnd = math.min(endY, scene.droneY + reach);
+    if (detectedStart >= detectedEnd) return;
+    final a = _project(_Vec3(0, detectedStart, 0.013));
+    final b = _project(_Vec3(0, detectedEnd, 0.013));
+    if (a == null || b == null) return;
+    canvas.drawLine(
+      a.screen,
+      b.screen,
+      Paint()
+        ..color = const Color(0xFF34D399)
+        ..strokeWidth = ((a.scale + b.scale) * 0.025).clamp(2.0, 6.0)
+        ..strokeCap = StrokeCap.round,
+    );
   }
 
   void _drawInfiniteGroundBatched(Canvas canvas, Size size) {
@@ -1809,6 +1970,18 @@ class _Drone3DArenaPainter extends CustomPainter {
       drawables.add((ledDepth, () {
         final barW = (ledL.scale * 0.014 * s).clamp(2.2, 4.8);
         if (scene.activeLink) {
+          if (scene.simulating && scene.ledColor != Colors.black) {
+            final center = (ledL.screen + ledR.screen) / 2;
+            final radius = barW * 4.0;
+            canvas.drawCircle(
+              center,
+              radius,
+              Paint()
+                ..shader = RadialGradient(
+                  colors: [scene.ledColor.withValues(alpha: 0.55), Colors.transparent],
+                ).createShader(Rect.fromCircle(center: center, radius: radius)),
+            );
+          }
           canvas.drawLine(
             ledL.screen,
             ledR.screen,

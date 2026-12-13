@@ -45,7 +45,10 @@ class WorkspaceController extends ChangeNotifier {
   List<String> activeKeys = [];
   String? waitingKey;
   List<WorkspaceVariable> variables = [];
-  DronePhoto? lastPhoto;
+  final List<DronePhoto> photoHistory = [];
+  DronePhoto? get lastPhoto =>
+      photoHistory.isEmpty ? null : photoHistory.first;
+  WorkspaceVision vision = const WorkspaceVision();
   ArenaScenePreset arenaPreset = ArenaScenePreset.openGrid;
   FlightSummary? lastFlightSummary;
 
@@ -88,6 +91,15 @@ class WorkspaceController extends ChangeNotifier {
   Iterable<WorkspaceLog> get logs =>
       filterLogs ? _logs.where((log) => !_rawLog.hasMatch(log.message)) : _logs;
   WorkspaceLog? get latestLog => logs.isEmpty ? null : logs.last;
+
+  bool get canUseGroundCamera =>
+      connected != null &&
+      !busy &&
+      !armed &&
+      !executing &&
+      !simulating &&
+      !vision.modeSwitching &&
+      vision.photoStatus != 'receiving';
 
   void invoke(String action, [String? value]) {
     if (action == 'clear' && connected == null) {
@@ -409,6 +421,9 @@ class WorkspaceController extends ChangeNotifier {
         compatible = event['compatible'] == true;
         busy = event['busy'] == true;
         connected = event['connected'] as String?;
+        if (event['vision'] is Map) {
+          vision = WorkspaceVision.from(event['vision'] as Map);
+        }
         armed = connected != null && event['armed'] == true;
         if (event.containsKey('flightRunLocked')) {
           flightRunLocked = event['flightRunLocked'] != false;
@@ -491,8 +506,13 @@ class WorkspaceController extends ChangeNotifier {
               filename: (event['filename'] as String?) ?? 'drone_photo.jpg',
               byteLength: (event['bytes'] as num?)?.toInt() ?? bytes.length,
               receivedAt: DateTime.now(),
+              fragments: (event['fragments'] as num?)?.toInt(),
+              durationMs: (event['durationMs'] as num?)?.toInt(),
             );
-            lastPhoto = photo;
+            photoHistory.insert(0, photo);
+            if (photoHistory.length > 20) {
+              photoHistory.removeRange(20, photoHistory.length);
+            }
             notifyListeners();
             onPhotoReceived?.call(photo);
           } catch (_) {}
@@ -534,6 +554,72 @@ class WorkspaceController extends ChangeNotifier {
     modalOverlayOpen.dispose();
     super.dispose();
   }
+}
+
+class WorkspaceVision {
+  const WorkspaceVision({
+    this.telemetry = 'waiting',
+    this.tagId,
+    this.frontValue,
+    this.downMode,
+    this.frontMode,
+    this.modeSwitching = false,
+    this.modeError,
+    this.groundReported = false,
+    this.demoTagId = -1,
+    this.lineLab,
+    this.simLineLab,
+    this.simCameraMode = 'tag',
+    this.photoStatus = 'idle',
+    this.photoStage = 'idle',
+    this.photoFragments = 0,
+    this.photoBytes = 0,
+    this.photoRetries = 0,
+    this.photoDurationMs,
+    this.photoError,
+  });
+
+  factory WorkspaceVision.from(Map<dynamic, dynamic> data) => WorkspaceVision(
+    telemetry: data['telemetry'] as String? ?? 'waiting',
+    tagId: (data['tagId'] as num?)?.toInt(),
+    frontValue: (data['frontValue'] as num?)?.toInt(),
+    downMode: data['downMode'] as String?,
+    frontMode: data['frontMode'] as String?,
+    modeSwitching: data['modeSwitching'] == true,
+    modeError: data['modeError'] as String?,
+    groundReported: data['groundReported'] == true,
+    demoTagId: (data['demoTagId'] as num?)?.toInt() ?? -1,
+    lineLab: (data['lineLab'] as List?)?.cast<int>(),
+    simLineLab: (data['simLineLab'] as List?)?.cast<int>(),
+    simCameraMode: data['simCameraMode'] as String? ?? 'tag',
+    photoStatus: data['photoStatus'] as String? ?? 'idle',
+    photoStage: data['photoStage'] as String? ?? 'idle',
+    photoFragments: (data['photoFragments'] as num?)?.toInt() ?? 0,
+    photoBytes: (data['photoBytes'] as num?)?.toInt() ?? 0,
+    photoRetries: (data['photoRetries'] as num?)?.toInt() ?? 0,
+    photoDurationMs: (data['photoDurationMs'] as num?)?.toInt(),
+    photoError: data['photoError'] as String?,
+  );
+
+  final String telemetry;
+  final int? tagId;
+  final int? frontValue;
+  final String? downMode;
+  final String? frontMode;
+  final bool modeSwitching;
+  final String? modeError;
+  final bool groundReported;
+  final int demoTagId;
+  final List<int>? lineLab;
+  final List<int>? simLineLab;
+  final String simCameraMode;
+  final String photoStatus;
+  final String photoStage;
+  final int photoFragments;
+  final int photoBytes;
+  final int photoRetries;
+  final int? photoDurationMs;
+  final String? photoError;
 }
 
 class WorkspaceSensor {
@@ -699,12 +785,16 @@ class DronePhoto {
     required this.filename,
     required this.byteLength,
     required this.receivedAt,
+    this.fragments,
+    this.durationMs,
   });
 
   final Uint8List bytes;
   final String filename;
   final int byteLength;
   final DateTime receivedAt;
+  final int? fragments;
+  final int? durationMs;
 }
 
 class FlightSummary {

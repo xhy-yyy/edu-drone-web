@@ -8,12 +8,17 @@
 build/
 coverage/
 dist/
+ephemeral/
+.gradle/
+.cxx/
 android/local.properties
 *.iml
 
 # Node / Blockly editor
 node_modules/
 npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
 # Keil MDK (STM32 firmware) build outputs (keep Objects/*.sct)
 *.o
@@ -30,18 +35,38 @@ npm-debug.log*
 *.uvguix.*
 Listings/
 
-# IDE & OS
+# IDE, OS & temp files
 .idea/
 .vscode/
 .DS_Store
 Thumbs.db
+desktop.ini
+*.log
+*.tmp
+*.bak
+*.swp
+*~
 
-# Release archives
+# Secrets & signing keys
+.env
+.env.*
+*.keystore
+*.jks
+key.properties
+
+# Release folders, installers & captured test photos
+release/
+realease/
 *.zip
 *.rar
 *.7z
 *.apk
+*.aab
 *.exe
+*.msi
+*.msix
+*.dmg
+drone_photo_*.jpg
 
 # Local change/fix logs (do not upload)
 *_FIXES.md

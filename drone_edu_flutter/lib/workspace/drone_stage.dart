@@ -64,6 +64,11 @@ class DroneTelemetryStage extends StatelessWidget {
     this.armed = false,
     required this.executing,
     this.simulating = false,
+    this.demoTagId = -1,
+    this.onEditDemoTag,
+    this.simCameraMode = 'tag',
+    this.simVisualDetected = false,
+    this.onSwitchSimCamera,
     required this.deviceName,
     required this.disconnectedLabel,
     required this.x,
@@ -94,6 +99,11 @@ class DroneTelemetryStage extends StatelessWidget {
   final bool armed;
   final bool executing;
   final bool simulating;
+  final int demoTagId;
+  final VoidCallback? onEditDemoTag;
+  final String simCameraMode;
+  final bool simVisualDetected;
+  final VoidCallback? onSwitchSimCamera;
   final String? deviceName;
   final String disconnectedLabel;
   final double x;
@@ -157,6 +167,11 @@ class DroneTelemetryStage extends StatelessWidget {
               armed: armed,
               executing: executing,
               simulating: simulating,
+              demoTagId: demoTagId,
+              onEditDemoTag: onEditDemoTag,
+              simCameraMode: simCameraMode,
+              simVisualDetected: simVisualDetected,
+              onSwitchSimCamera: onSwitchSimCamera,
               ledColor: ledColor,
               trail: trail,
               timeScale: timeScale,

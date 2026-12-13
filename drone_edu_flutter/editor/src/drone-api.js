@@ -1,4 +1,5 @@
 // src/services/drone-api.js
+import { validLineLab } from './vision.js';
 
 let writeCharacteristic = null;
 let writeQueue = Promise.resolve();
@@ -259,10 +260,12 @@ export async function setProgrammingStationTag() {
   return sendBluetoothData(data, '设置编程台标签指令');
 }
 
-// 修复：设置LAB阈值指令 - 确保16字节格式
-export async function setLineFollowingLabThreshold() {
+export async function setLineFollowingLabThreshold(values) {
+  if (!validLineLab(values)) throw new RangeError('Invalid OpenMV LAB thresholds');
   const data = new Uint8Array(16);
-  data.set([0xAA, 0xFA, 0xF2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  data.set([0xAA, 0xFA, 0xF2]);
+  const view = new DataView(data.buffer);
+  values.forEach((value, index) => view.setInt16(3 + 2 * index, value, false));
   data[15] = calculateChecksum(data);
   return sendBluetoothData(data, '设置LAB阈值指令');
 }

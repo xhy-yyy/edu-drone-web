@@ -4,6 +4,7 @@ import { t } from './locale.js';
 import * as DroneProtocol from './drone-api.js';
 import { normalizeKeyValue } from './keys.js';
 import { planStuntTrajectory, STUNT_BLOCK_IDS } from './stunts.js';
+import { assembleJpeg, lineLabFromBlock, maxPhotoChunkSize, maxPhotoFragments, readPhotoFragment, validLineLab } from './vision.js';
 
 javascriptGenerator.addReservedWords('highlightBlock,stepGate,__readVars,executeCommand,sensors,checkLoop,waitForKey,isKeyPressed');
 
@@ -26,12 +27,6 @@ function logCommunication(direction, data, description) {
   console.log(`[COMM LOG] ${direction} | ${description} | ${hex}`);
 }
 
-const imageTransferState = {
-  isReceiving: false,
-  fragments: new Map(),
-  totalFragments: 0,
-};
-
 const COMMAND_PRIORITY = {
   NORMAL: 0,
   EMERGENCY_LAND: 100
@@ -52,6 +47,21 @@ let receiveBuffer = new Uint8Array(0);
 let legacySensorTimer;
 const legacySensorLength = 60;
 const firmwareSensorLength = 72;
+const visionTelemetryTimeoutMs = 4500;
+const photoStartTimeoutMs = 15000;
+const photoAckRetryMs = 1800;
+const photoPartialTimeoutMs = 700;
+const photoFragmentRetryMs = 1500;
+const photoFragmentTimeoutMs = 9500;
+const maxPhotoAckRetries = 2;
+const maxPhotoFragmentRetries = 5;
+const cameraModeTimeoutMs = 3000;
+const groundCameraModes = new Map([
+  ['downTag', { key: 'downMode', value: 'tag', code: 0xa0, send: () => DroneProtocol.switchOpenMvMode('01') }],
+  ['downLine', { key: 'downMode', value: 'line', code: 0xa0, send: () => DroneProtocol.switchOpenMvMode('03') }],
+  ['frontTag', { key: 'frontMode', value: 'tag', code: 0xa1, send: () => DroneProtocol.switchPrevOpenMvMode('01') }],
+  ['frontColor', { key: 'frontMode', value: 'color', code: 0xa1, send: () => DroneProtocol.switchPrevOpenMvMode('02') }],
+]);
 
 // [新增] 缓冲区监控定时器
 let bufferMonitorTimer = null;
@@ -85,6 +95,11 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   let debugPaused = false;
   let debugStepCredits = 0;
   let debugWaiters = [];
+  let visionTimer;
+  let lastGroundTelemetryAt = null;
+  let photoTransfer;
+  let cameraModeChange;
+  const savedPhotos = new Map();
 
   // 真机 3D 画面专用位姿（与原始光流速度 opticalFlowX/Y 和原始角速度 gyroZ 彻底隔离，防止真机画面乱飘；
   // 高度优先使用实机 0x71 激光定高实时同步，水平位姿与航向仅在收到飞控 0x00 确认后按指令平滑推进）
@@ -442,18 +457,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     // 适配固件 acfly-edu(slow)_20250606_test：
     // - unlock_drone 在 pzstudio_unpack.cpp:206 回 0x00（收到），在 Modes.cpp:865 通过 runPreflightCheck 后才回 0x01（真正解锁进入 Mode 35）
     // - land_drone 在已解锁/飞行中时，由 Modes.cpp:872 在真正触地关电机+3s 冷却后回 0x01，须等两阶段；地面未解锁时单阶段放行
-    // - 拍照/急停按单阶段处理（急停在未解锁时不会触发 Modes.cpp:871 的 0x01）
+    // - 急停在未解锁时不会触发 Modes.cpp:871 的 0x01
     if (blockId === 'land_drone') {
       return Boolean(flightStatus.isArmed || flightStatus.isFlying || realPose.alt >= 0.06);
     }
-    const excludedCommands = [
-      'take_photo_save_c_drive',
-      'emergency_stop',
-    ];
-    if (excludedCommands.includes(blockId)) {
-      return false;
-    }
-
     const twoStageCommands = [
       'unlock_drone', 'take_off', 'fly_direction', 'fly_waypoint_3d', 'rotate_drone', 'flip_drone',
       'set_flight_speed', 'switch_open_mv_mode',
@@ -741,6 +748,21 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     while (processNextPacketFromBuffer()) {
       packetCount++;
     }
+    if (photoTransfer) {
+      clearTimeout(photoTransfer.partialTimer);
+      photoTransfer.partialTimer = null;
+      if (
+        receiveBuffer.length >= 3 &&
+        receiveBuffer[0] === 0xAA &&
+        receiveBuffer[1] === 0xFA &&
+        receiveBuffer[2] === 0x2C
+      ) {
+        const activeTransfer = photoTransfer;
+        activeTransfer.partialTimer = setTimeout(() => {
+          void recoverPartialPhotoFragment(activeTransfer);
+        }, photoPartialTimeoutMs);
+      }
+    }
     // Older devices send 60 bytes. The supplied firmware sends 72 bytes and
     // may deliver the final bytes in a separate BLE notification.
     if (receiveBuffer.length === legacySensorLength && receiveBuffer[2] === 0x71) {
@@ -833,10 +855,16 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
               .reduce((sum, byte) => (sum + byte) & 0xff, 0);
             return checksum === buffer[firmwareSensorLength - 1] ? firmwareSensorLength : legacySensorLength;
         }
-        case 0x2C:
+        case 0x2C: {
             if (buffer.length < 6) return null;
             const imageLength = (buffer[5] << 8) | buffer[4];
-            return imageLength === 0 ? 16 : 6 + imageLength + 3;
+            if (imageLength > maxPhotoChunkSize) return 0;
+            if (photoTransfer && buffer[3] > maxPhotoFragments) return 0;
+            if (imageLength > 0) return imageLength + 9;
+            // A JPEG with a size divisible by 128 has an empty final fragment.
+            const previous = photoTransfer?.fragments.get(buffer[3] - 1);
+            return previous?.length === maxPhotoChunkSize ? 9 : 16;
+        }
         case 0x2D: return 16;
         default:
              return (commandCode >= 0x20 && commandCode <= 0xFF) ? 16 : 0;
@@ -853,25 +881,24 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
             logCommunication('RECEIVED', packet, description);
             handleSensorData(packet);
             break;
-        case 0x2C:
-            const imageLength = (packet[5] << 8) | packet[4];
-            description = imageLength > 0 ? `Image Data Packet #${packet[3]}` : `Command ACK for 0x2C (take_photo)`;
-            logCommunication('RECEIVED', packet, description);
-            if (imageLength > 0) {
-                handleImageDataPacket(packet);
-            } else {
-                handleCommandResponse(packet);
+        case 0x2C: {
+            if (photoTransfer && (packet.length === 9 || packet[4] !== 0 || packet[5] !== 0)) {
+                logCommunication('RECEIVED', packet, `Image Data Packet #${packet[3]}`);
+                void handleImageDataPacket(packet);
+            } else if (photoTransfer && validatePacket(packet, 0x2c, 0)) {
+                photoTransfer.captureAcknowledged = true;
+                clearTimeout(photoTransfer.retryTimer);
+                photoTransfer.retryTimer = null;
+                if (photoTransfer.fragments.size === 0) {
+                    state.updateVision?.({ photoStage: 'capturing' });
+                }
             }
             break;
+        }
         case 0x2D:
-            const status = packet[3];
-            if (imageTransferState.isReceiving) {
-                 description = status === 0xFF ? "Image Transfer FAIL Signal" : `Image Transfer COMPLETE Signal (Total: ${status} packets)`;
-                 logCommunication('RECEIVED', packet, description);
-                 handleImageTransferComplete(packet);
-            } else {
-                 description = `ACK-like Response (Code 0x2D, Status: ${status})`;
-                 logCommunication('RECEIVED', packet, description);
+            if (photoTransfer) {
+                logCommunication('RECEIVED', packet, `Image Transfer Status: ${packet[3]}`);
+                handleImageTransferComplete(packet);
             }
             break;
         case 0xE1:
@@ -883,6 +910,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         default:
             description = `Command Response (Code 0x${commandCode.toString(16).toUpperCase()})`;
             logCommunication('RECEIVED', packet, description);
+            if (commandCode === cameraModeChange?.code) {
+                if (validatePacket(packet, commandCode, 1)) finishCameraModeChange();
+                break;
+            }
             handleCommandResponse(packet);
             break;
     }
@@ -1011,13 +1042,20 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         offsetX: dataView.getFloat32(data.length === firmwareSensorLength ? 55 : 51, true),
         offsetY: dataView.getFloat32(data.length === firmwareSensorLength ? 59 : 55, true),
       };
-      if (data.length === firmwareSensorLength) parsedData.qrCodeId = dataView.getFloat32(51, true);
       if (!Object.values(parsedData).every(Number.isFinite)) return;
       if (state.isSimulating?.value) return;
       // 飞控 0x71 的 opticalFlowX/Y 是光流速度(cm/s)，gyroZ 是角速度/原始值，不能直接当 3D 世界坐标与航向；
       // 但定高激光 laserHeight(m) 是实机真实离地高度：全程实时同步到 3D 画面（地面 6cm 死区归零），
       // 并在空闲期自动校正离地/落地状态，确保 3D 画面高度与实机严格一致。
-      const lh = parsedData.laserHeight;
+       const lh = parsedData.laserHeight;
+       const hasTagTelemetry = data.length === firmwareSensorLength;
+       const rawTag = hasTagTelemetry ? dataView.getFloat32(51, true) : -1;
+       const tagId = Number.isInteger(rawTag) && rawTag >= 0 ? rawTag : null;
+       // Front telemetry shares one float between AprilTag ID and color blob count.
+       const rawFront = hasTagTelemetry ? dataView.getFloat32(63, true) : -1;
+       const frontValue = Number.isInteger(rawFront) && rawFront >= 0 ? rawFront : null;
+       const visionPaused = Boolean(photoTransfer || cameraModeChange);
+       parsedData.qrCodeId = visionPaused ? -1 : tagId ?? -1;
       if (lh >= 0 && lh <= 4.0) {
         const realAlt = lh < 0.06 ? 0 : lh;
         lastLaserSyncAt = performance.now();
@@ -1042,8 +1080,9 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
           } else if (realAlt > 0.15) {
             consecutiveAirPackets += 1;
             consecutiveGroundPackets = 0;
-            if (!flightStatus.isFlying && consecutiveAirPackets >= 2) {
-              updateFlightStatus({ isArmed: true, isFlying: true, isLanding: false });
+            // 仅在已解锁状态下才由高度推定起飞，避免手持未解锁飞机测试下视 OpenMV 拍照时被误判为飞行中
+            if (flightStatus.isArmed && !flightStatus.isFlying && consecutiveAirPackets >= 2) {
+              updateFlightStatus({ isFlying: true, isLanding: false });
               onDebugStateChanged?.();
             }
           } else {
@@ -1052,7 +1091,18 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
           }
         }
       }
-      updateSensorData(parsedData);
+       updateSensorData(parsedData);
+       if (!visionPaused) {
+         lastGroundTelemetryAt = lh >= 0 && lh < 0.06 ? performance.now() : null;
+         clearTimeout(visionTimer);
+         visionTimer = setTimeout(() => resetVisionTelemetry('stale'), visionTelemetryTimeoutMs);
+         state.updateVision?.({
+           telemetry: hasTagTelemetry ? 'available' : 'unsupported',
+           tagId,
+           frontValue,
+           groundReported: lastGroundTelemetryAt !== null,
+         });
+       }
       if (flightStatus.isFlying && !flightStatus.isLanding) checkVoltageInFlight();
       if (sensorPromiseResolver.value) {
         sensorPromiseResolver.value.resolve(sensorData);
@@ -1060,104 +1110,370 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       }
   }
 
-  async function handleImageDataPacket(data) {
-    try {
-      const sequence = data[3];
-      const imageLength = (data[5] << 8) | data[4];
-      const imageData = data.slice(6, 6 + imageLength);
-      const receivedChecksum = (data[6 + imageLength + 1] << 8) | data[6 + imageLength];
+  function resetVisionTelemetry(telemetry = 'waiting') {
+    clearTimeout(visionTimer);
+    lastGroundTelemetryAt = null;
+    state.updateVision?.({ telemetry, tagId: null, frontValue: null, groundReported: false });
+    updateSensorData({ qrCodeId: -1 });
+  }
 
-      let calculatedChecksum = 0;
-      for (let i = 2; i < 6 + imageLength; i++) calculatedChecksum += data[i];
-      calculatedChecksum &= 0xFFFF;
+  function resetVisionSession() {
+    finishCameraModeChange(new Error(t('vision.disconnected')));
+    resetVisionTelemetry();
+    state.updateVision?.({ downMode: null, frontMode: null, lineLab: null, modeError: null });
+  }
 
-      const checksumValid = receivedChecksum === calculatedChecksum;
-      if (checksumValid) {
-        imageTransferState.fragments.set(sequence, { data: imageData, length: imageLength });
+  function mayUseGroundCamera(allowExecuting = false) {
+    return Boolean(connectedDevice.value) &&
+      !state.isSimulating?.value && (allowExecuting || !isExecuting.value) &&
+      !flightStatus.isArmed && !flightStatus.isFlying && !flightStatus.isLanding;
+  }
+
+  function clearPhotoTimers(transfer) {
+    if (!transfer) return;
+    clearTimeout(transfer.timer);
+    clearTimeout(transfer.retryTimer);
+    clearTimeout(transfer.partialTimer);
+    transfer.timer = null;
+    transfer.retryTimer = null;
+    transfer.partialTimer = null;
+  }
+
+  function resetOpenMvAfterPhoto() {
+    if (!connectedDevice.value || bluetooth.isSessionLocked?.()) return;
+    // 适配原厂固件 pzstudio_unpack.cpp:232-246：拍照超时未重置 openmvmode，
+    // 发送 0xA0 0x01 恢复 atage_mode，确保下一次拍照能重新触发 OpenMV 切换。
+    void DroneProtocol.switchOpenMvMode('01').catch(() => {});
+  }
+
+  function scheduleCaptureAckRetry(transfer) {
+    clearTimeout(transfer.retryTimer);
+    transfer.retryTimer = setTimeout(async () => {
+      if (photoTransfer !== transfer || transfer.captureAcknowledged || transfer.fragments.size > 0) return;
+      if (transfer.ackRetries >= maxPhotoAckRetries) return;
+      transfer.ackRetries += 1;
+      transfer.retries += 1;
+      state.updateVision?.({ photoRetries: transfer.retries });
+      logCommunication('SENT', null, `Retrying Photo Capture Request (#${transfer.ackRetries})`);
+      try {
+        await DroneProtocol.takePhotoSaveCDrive();
+        if (photoTransfer === transfer && !transfer.captureAcknowledged && transfer.fragments.size === 0) {
+          scheduleCaptureAckRetry(transfer);
+        }
+      } catch (error) {
+        if (photoTransfer === transfer) failPhoto(error.message, { resetOpenMv: true });
       }
-      await sendImageAck(sequence, checksumValid ? 0x00 : 0x01);
+    }, photoAckRetryMs);
+  }
+
+  function scheduleFragmentRetry(transfer) {
+    clearTimeout(transfer.retryTimer);
+    transfer.retryTimer = setTimeout(async () => {
+      if (photoTransfer !== transfer || transfer.fragments.size === 0) return;
+      const expectedSeq = transfer.fragments.size;
+      // 若尾片已校验通过但飞控 0x2D 0x01 完成包在蓝牙中丢失，重试一次 ACK 后直接组装已完整的 JPEG
+      if (transfer.finalFragmentReceived && transfer.fragmentRetries >= 1) {
+        const recovered = assembleJpeg(transfer.fragments);
+        if (recovered) {
+          completePhotoTransfer(transfer, recovered);
+          return;
+        }
+      }
+      if (transfer.fragmentRetries >= maxPhotoFragmentRetries) return;
+      transfer.fragmentRetries += 1;
+      transfer.retries += 1;
+      state.updateVision?.({ photoRetries: transfer.retries });
+      if (receiveBuffer.length > 0 && receiveBuffer[0] === 0xAA && receiveBuffer[1] === 0xFA && receiveBuffer[2] === 0x2C) {
+        receiveBuffer = new Uint8Array(0);
+      }
+      try {
+        if (transfer.finalFragmentReceived) {
+          await sendImageAck(expectedSeq - 1, 0x00);
+        } else if (transfer.fragmentRetries % 2 === 1 || expectedSeq === 0) {
+          await sendImageAck(expectedSeq, 0x01);
+        } else {
+          await sendImageAck(expectedSeq - 1, 0x00);
+        }
+        if (photoTransfer === transfer) scheduleFragmentRetry(transfer);
+      } catch (error) {
+        if (photoTransfer === transfer) {
+          failPhoto(`${t('vision.photoAckFailed')} ${error.message}`, { resetOpenMv: true });
+        }
+      }
+    }, photoFragmentRetryMs);
+  }
+
+  async function recoverPartialPhotoFragment(transfer) {
+    if (photoTransfer !== transfer) return;
+    if (
+      receiveBuffer.length < 3 ||
+      receiveBuffer[0] !== 0xAA ||
+      receiveBuffer[1] !== 0xFA ||
+      receiveBuffer[2] !== 0x2C
+    ) {
+      return;
+    }
+    if (transfer.fragmentRetries >= maxPhotoFragmentRetries) return;
+    const droppedLen = receiveBuffer.length;
+    receiveBuffer = new Uint8Array(0);
+    const expectedSeq = transfer.fragments.size;
+    transfer.fragmentRetries += 1;
+    transfer.retries += 1;
+    state.updateVision?.({ photoRetries: transfer.retries });
+    logCommunication('SYSTEM', null, `Partial photo fragment stalled (${droppedLen}B), requesting retransmit #${expectedSeq}`);
+    try {
+      await sendImageAck(expectedSeq, 0x01);
+      if (photoTransfer === transfer) scheduleFragmentRetry(transfer);
     } catch (error) {
-      if (data.length >= 4) await sendImageAck(data[3], 0x01);
+      if (photoTransfer === transfer) {
+        failPhoto(`${t('vision.photoAckFailed')} ${error.message}`, { resetOpenMv: true });
+      }
     }
   }
 
-  async function handleImageTransferComplete(data) {
-    try {
-      const statusOrFragmentCount = data[3];
-      if (statusOrFragmentCount === 0xFF) {
-        showStatus('❌ 拍照失败：无人机返回错误', 'error');
-        imageTransferState.fragments.clear();
-        imageTransferState.isReceiving = false;
-        imageTransferState.totalFragments = 0;
-        return;
-      }
-
-      imageTransferState.totalFragments = statusOrFragmentCount;
-      imageTransferState.isReceiving = false;
-
-      setTimeout(() => {
-        const fragmentCount = imageTransferState.fragments.size;
-        const missingFragments = imageTransferState.totalFragments > 1 && fragmentCount < imageTransferState.totalFragments;
-        if (fragmentCount === 0 || missingFragments) {
-            showStatus(`❌ 图片不完整！预期: ${imageTransferState.totalFragments}, 收到: ${fragmentCount}`, 'error');
-            imageTransferState.fragments.clear();
-            imageTransferState.totalFragments = 0;
-            return;
-        }
-
-        const sortedFragments = Array.from(imageTransferState.fragments.entries()).sort(([a], [b]) => a - b);
-        let totalLength = sortedFragments.reduce((acc, [, frag]) => acc + frag.length, 0);
-        const completeImageData = new Uint8Array(totalLength);
-        let offset = 0;
-        for (const [, fragment] of sortedFragments) {
-            completeImageData.set(fragment.data, offset);
-            offset += fragment.length;
-        }
-        downloadImage(completeImageData);
-
-        imageTransferState.fragments.clear();
-        imageTransferState.totalFragments = 0;
-      }, 500);
-
-    } catch (error) {
-      console.error('处理图片传输完成信号失败:', error);
+  function completePhotoTransfer(transfer, jpeg) {
+    if (photoTransfer !== transfer) return;
+    photoTransfer = null;
+    clearPhotoTimers(transfer);
+    const durationMs = Math.max(1, Math.round(performance.now() - transfer.startedAt));
+    state.updateVision?.({
+      photoStatus: 'complete',
+      photoStage: 'complete',
+      photoFragments: transfer.fragments.size,
+      photoBytes: jpeg.length,
+      photoRetries: transfer.retries,
+      photoDurationMs: durationMs,
+      photoError: null,
+    });
+    const filename = `drone_photo_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`;
+    savedPhotos.set(filename, new Blob([jpeg], { type: 'image/jpeg' }));
+    while (savedPhotos.size > 20) {
+      const oldestKey = savedPhotos.keys().next().value;
+      if (oldestKey === undefined) break;
+      savedPhotos.delete(oldestKey);
     }
+    onPhoto?.({
+      dataUrl: `data:image/jpeg;base64,${uint8ToBase64(jpeg)}`,
+      filename,
+      bytes: jpeg.length,
+      fragments: transfer.fragments.size,
+      durationMs,
+    });
+    setTimeout(() => pollTelemetryOnce(true), 150);
+    if (transfer.saveAutomatically) saveLastPhoto(filename).then(transfer.resolve, transfer.reject);
+    else transfer.resolve();
+  }
+
+  async function setGroundCameraMode(selection) {
+    const request = groundCameraModes.get(selection);
+    if (!request) throw new Error(t('vision.invalidMode'));
+    return applyGroundCameraSetting(request);
+  }
+
+  async function setGroundLineLab(values, allowExecuting = false) {
+    if (!validLineLab(values)) throw new Error(t('vision.invalidLineLab'));
+    return applyGroundCameraSetting({
+      key: 'lineLab', value: values, code: 0xf2,
+      send: () => DroneProtocol.setLineFollowingLabThreshold(values),
+      timeoutKey: 'vision.lineLabTimeout',
+    }, allowExecuting);
+  }
+
+  async function applyGroundCameraSetting(request, allowExecuting = false) {
+    if (!connectedDevice.value) throw new Error(t('status.connectBluetoothFirst'));
+    if (bluetooth.isSessionLocked?.()) {
+      bluetooth.requestAuthPrompt?.();
+      throw new Error(t('vision.cameraLocked'));
+    }
+    if (photoTransfer) throw new Error(t('vision.photoBusy'));
+    if (cameraModeChange) throw new Error(t('vision.modeBusy'));
+    if (!mayUseGroundCamera(allowExecuting)) throw new Error(t('vision.modeGroundRequired'));
+
+    return new Promise((resolve, reject) => {
+      const change = { ...request, resolve, reject };
+      cameraModeChange = change;
+      resetVisionTelemetry();
+      state.updateVision?.({ modeSwitching: true, modeError: null });
+      change.timer = setTimeout(() => {
+        finishCameraModeChange(new Error(t(request.timeoutKey ?? 'vision.modeTimeout')));
+      }, cameraModeTimeoutMs);
+      request.send().catch(error => {
+        if (cameraModeChange === change) finishCameraModeChange(error);
+      });
+    });
+  }
+
+  function finishCameraModeChange(error = null) {
+    if (!cameraModeChange) return;
+    const change = cameraModeChange;
+    cameraModeChange = null;
+    clearTimeout(change.timer);
+    state.updateVision?.({
+      modeSwitching: false,
+      modeError: error?.message ?? null,
+      ...(!error && { [change.key]: change.value }),
+    });
+    if (error) change.reject(error);
+    else change.resolve();
+  }
+
+  async function capturePhoto(saveAutomatically = false) {
+    if (!connectedDevice.value) throw new Error(t('status.connectBluetoothFirst'));
+    if (bluetooth.isSessionLocked?.()) {
+      bluetooth.requestAuthPrompt?.();
+      throw new Error(t('vision.deviceLocked'));
+    }
+    if (photoTransfer) throw new Error(t('vision.photoBusy'));
+    if (cameraModeChange) throw new Error(t('vision.modeBusy'));
+    if (!mayUseGroundCamera(saveAutomatically)) {
+      throw new Error(t('vision.groundRequired'));
+    }
+
+    await new Promise((resolve, reject) => {
+      const transfer = {
+        fragments: new Map(),
+        totalBytes: 0,
+        retries: 0,
+        fragmentRetries: 0,
+        ackRetries: 0,
+        startedAt: performance.now(),
+        resolve,
+        reject,
+        saveAutomatically,
+        captureAcknowledged: false,
+        finalFragmentReceived: false,
+        timer: null,
+        retryTimer: null,
+        partialTimer: null,
+      };
+      photoTransfer = transfer;
+      resetVisionTelemetry();
+      transfer.timer = setTimeout(() => failPhoto(
+        t(transfer.captureAcknowledged ? 'vision.photoNoImage' : 'vision.photoNoResponse'),
+        { resetOpenMv: true },
+      ), photoStartTimeoutMs);
+      state.updateVision?.({
+        photoStatus: 'receiving',
+        photoStage: 'requesting',
+        photoFragments: 0,
+        photoBytes: 0,
+        photoRetries: 0,
+        photoDurationMs: null,
+        photoError: null,
+        downMode: null,
+      });
+      scheduleCaptureAckRetry(transfer);
+      DroneProtocol.takePhotoSaveCDrive().catch(error => {
+        if (photoTransfer === transfer) failPhoto(error.message);
+      });
+    });
+  }
+
+  function cancelPhoto() {
+    if (!photoTransfer) return;
+    failPhoto(t('vision.photoCancelled'), { resetOpenMv: true, status: 'idle', silentReject: true });
+    showStatus(t('vision.photoCancelled'), 'info');
+  }
+
+  function failPhoto(message, { resetOpenMv = false, status = 'error', silentReject = false } = {}) {
+    if (!photoTransfer) return;
+    const transfer = photoTransfer;
+    photoTransfer = null;
+    clearPhotoTimers(transfer);
+    if (receiveBuffer.length > 0 && receiveBuffer[0] === 0xAA && receiveBuffer[1] === 0xFA && receiveBuffer[2] === 0x2C) {
+      receiveBuffer = new Uint8Array(0);
+    }
+    resetVisionTelemetry();
+    state.updateVision?.({
+      photoStatus: status,
+      photoStage: status === 'idle' ? 'idle' : 'error',
+      photoError: status === 'idle' ? null : message,
+    });
+    if (resetOpenMv) resetOpenMvAfterPhoto();
+    setTimeout(() => pollTelemetryOnce(true), 180);
+    if (silentReject) transfer.resolve();
+    else transfer.reject(new Error(message));
+  }
+
+  async function handleImageDataPacket(packet) {
+    const transfer = photoTransfer;
+    if (!transfer) return;
+    clearTimeout(transfer.partialTimer);
+    transfer.partialTimer = null;
+    clearTimeout(transfer.retryTimer);
+    transfer.retryTimer = null;
+
+    const sequence = packet[3];
+    const expectedSeq = transfer.fragments.size;
+    const fragment = readPhotoFragment(packet);
+    if (fragment) {
+      transfer.captureAcknowledged = true;
+      if (!transfer.fragments.has(sequence)) {
+        transfer.fragments.set(sequence, fragment);
+        transfer.totalBytes += fragment.length;
+        transfer.fragmentRetries = 0;
+        if (fragment.length < maxPhotoChunkSize) {
+          transfer.finalFragmentReceived = true;
+        }
+        const count = transfer.fragments.size;
+        state.updateVision?.({
+          photoStage: 'transferring',
+          photoFragments: count,
+          photoBytes: transfer.totalBytes,
+        });
+        clearTimeout(transfer.timer);
+        transfer.timer = setTimeout(() => {
+          failPhoto(t('vision.photoStalled').replace('{count}', count), { resetOpenMv: true });
+        }, photoFragmentTimeoutMs);
+      }
+      scheduleFragmentRetry(transfer);
+    } else {
+      transfer.retries += 1;
+      state.updateVision?.({ photoRetries: transfer.retries });
+      if (transfer.fragments.size > 0) scheduleFragmentRetry(transfer);
+    }
+    const ackSeq = fragment ? sequence : (sequence <= expectedSeq ? sequence : expectedSeq);
+    try {
+      await sendImageAck(ackSeq, fragment ? 0x00 : 0x01);
+    } catch (error) {
+      if (photoTransfer === transfer) {
+        failPhoto(`${t('vision.photoAckFailed')} ${error.message}`, { resetOpenMv: true });
+      }
+    }
+  }
+
+  function handleImageTransferComplete(packet) {
+    const status = packet[3];
+    if (status === 0xff) return failPhoto(t('vision.photoFailed'), { resetOpenMv: true });
+    if (status === 0 || !validatePacket(packet, 0x2d, status)) return;
+
+    const transfer = photoTransfer;
+    if (!transfer) return;
+    const jpeg = assembleJpeg(transfer.fragments);
+    if (!jpeg || (status > 1 && transfer.fragments.size !== status)) {
+      return failPhoto(t('vision.photoIncomplete'), { resetOpenMv: true });
+    }
+    completePhotoTransfer(transfer, jpeg);
   }
 
   async function sendImageAck(sequence, checkResult) {
-    try {
-      const data = new Uint8Array(16);
-      data.set([0xAA, 0xFA, 0x2D, sequence, checkResult, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-      let checksum = 0;
-      for (let i = 2; i <= 14; i++) checksum += data[i];
-      data[15] = checksum & 0xFF;
-      logCommunication('SENT', data, `Image ACK - Seq: ${sequence}, Result: ${checkResult === 0x00 ? 'Success' : 'Fail'}`);
-      await DroneProtocol.sendRawBluetoothData(data);
-    } catch (error) {
-      console.error('发送图片确认失败:', error);
-    }
+    const data = new Uint8Array(16);
+    data.set([0xAA, 0xFA, 0x2D, sequence, checkResult, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let checksum = 0;
+    for (let i = 2; i <= 14; i++) checksum += data[i];
+    data[15] = checksum & 0xFF;
+    logCommunication('SENT', data, `Image ACK - Seq: ${sequence}, Result: ${checkResult === 0x00 ? 'Success' : 'Fail'}`);
+    await DroneProtocol.sendRawBluetoothData(data);
   }
 
-  async function downloadImage(imageData) {
-    try {
-      const blob = new Blob([imageData], { type: 'image/jpeg' });
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const filename = `drone_photo_${timestamp}.jpg`;
-      if (typeof onPhoto === 'function') {
-        const b64 = uint8ToBase64(imageData);
-        if (b64) {
-          onPhoto({
-            dataUrl: `data:image/jpeg;base64,${b64}`,
-            filename,
-            bytes: imageData.length,
-          });
-        }
-      }
-      if (await download(blob, filename) !== false) {
-        showStatus(`图片已保存: ${filename}`, 'success');
-      }
-    } catch (error) {
-      showStatus('图片下载失败', 'error');
+  async function saveLastPhoto(filename) {
+    const blob = filename
+      ? savedPhotos.get(filename)
+      : Array.from(savedPhotos.values()).at(-1);
+    const targetName = filename || Array.from(savedPhotos.keys()).at(-1);
+    if (!blob || !targetName) throw new Error(t('vision.photoUnavailable'));
+    if (await download(blob, targetName) !== false) {
+      showStatus(`${t('vision.photoSaved')} ${targetName}`, 'success');
     }
   }
 
@@ -1199,6 +1515,22 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     if (!isExecuting.value) {
         throw new Error('Execution was stopped');
     }
+    if (blockId === 'take_photo_save_c_drive') return capturePhoto(true);
+    if (blockId === 'set_line_following_lab_threshold') {
+      return setGroundLineLab(lineLabFromBlock(params), true);
+    }
+    if (photoTransfer && blockId !== 'emergency_stop' && blockId !== 'land_drone') {
+      throw new Error(t('vision.photoBusy'));
+    }
+    if (cameraModeChange && blockId !== 'emergency_stop' && blockId !== 'land_drone') {
+      throw new Error(t('vision.modeBusy'));
+    }
+    if (blockId === 'switch_prev_open_mv_mode') {
+      state.updateVision?.({ frontMode: null });
+    } else if (['switch_open_mv_mode', 'line_following_flight', 'stop_line_following',
+      'fixed_point_current_tag_height', 'unlock_drone', 'land_drone'].includes(blockId)) {
+      state.updateVision?.({ downMode: null });
+    }
 
     if (STUNT_BLOCK_IDS.has(blockId)) {
       await executeStuntBlock(blockId, params);
@@ -1224,13 +1556,6 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
 
     if (blockId === 'land_drone' || blockId === 'emergency_stop') {
       updateFlightStatus({ isLanding: true });
-    }
-
-    if (blockId === 'take_photo_save_c_drive') {
-      imageTransferState.fragments.clear();
-      imageTransferState.totalFragments = 0;
-      imageTransferState.isReceiving = true;
-      showStatus('📸 发送拍照指令...', 'info');
     }
 
     updateExecutionStatus({ currentCommand: t(blockDef.nameKey), isWaiting: false });
@@ -1384,7 +1709,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     }
   }
 
-  async function executeGeneratedCode(startBlock, isCompositeModule = false) {
+  async function executeGeneratedCode(startBlock, isCompositeModule = false, singleBlock = false) {
     if (!blocklyWorkspace.value || !startBlock) {
       console.warn("executeGeneratedCode called with no workspace or startBlock.");
       return;
@@ -1400,7 +1725,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         javascriptGenerator.blockToCode(block);
       }
     }
-    const code = javascriptGenerator.finish(javascriptGenerator.blockToCode(startBlock));
+    const code = javascriptGenerator.finish(javascriptGenerator.blockToCode(startBlock, singleBlock));
     const varReader = buildVarReader(blocklyWorkspace.value);
     const run = new AbortController();
     runningCode = run;
@@ -1509,7 +1834,13 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
 
     const clickedBlock = blocklyWorkspace.value.getBlockById(event.blockId);
     if (!clickedBlock) return;
+    const topBlock = clickedBlock.getRootBlock();
+    if (topBlock.type === 'drone_when_simulate_clicked') {
+      return showStatus(t('vision.simProgramOnly'), 'info');
+    }
     if (!connectedDevice.value) return showStatus(t('status.connectBluetoothFirst'), 'error');
+    if (photoTransfer) return showStatus(t('vision.photoBusy'), 'warning');
+    if (cameraModeChange) return showStatus(t('vision.modeBusy'), 'warning');
     if (state.flightRunLocked?.value) {
       showStatus('🔒 实机运行已锁定（仅允许仿真），请先点击「解锁实机」再运行真机', 'warning');
       return;
@@ -1538,8 +1869,6 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       }
       return;
     }
-
-    const topBlock = clickedBlock.getRootBlock();
 
     // 2. [核心修改处] 处理可中断的程序堆栈点击
     if (topBlock.type === 'drone_when_clicked') {
@@ -1612,6 +1941,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
         try {
             showStatus(`🚀 执行单个模块: ${t(blockDef.nameKey)}`, 'info');
             setIsExecuting(true);
+            if (blockDef.id === 'set_line_following_lab_threshold') {
+              await executeGeneratedCode(clickedBlock, false, true);
+              return;
+            }
             const params = {};
             clickedBlock.inputList.forEach(input => {
                 input.fieldRow.forEach(field => {
@@ -1720,6 +2053,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   function stopProgram() {
     pendingRealKeyQueue.length = 0;
     if (!isExecuting.value) return;
+    failPhoto(t('status.programStopped'));
     stopRealPoseAnim();
     runningCode?.abort();
     showStatus(`🛑 ${t('status.stoppingProgram')}`, 'warning');
@@ -1742,6 +2076,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       return;
     }
     if (!connectedDevice.value) return showStatus(t('status.connectBluetoothFirst'), 'error');
+    if (photoTransfer) return showStatus(t('vision.photoBusy'), 'warning');
+    if (cameraModeChange) return showStatus(t('vision.modeBusy'), 'warning');
     if (state.flightRunLocked?.value) {
       showStatus('🔒 实机运行已锁定（仅允许仿真），请先点击「解锁实机」再运行真机', 'warning');
       return;
@@ -1796,6 +2132,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   }
 
   async function stopMotors() {
+    failPhoto(t('status.programStopped'));
     console.log('%c--- [EMERGENCY STOP] Dumping Communication Log ---', 'color: red; font-weight: bold;');
     if (communicationLog.length === 0) {
       console.log('Log is empty.');
@@ -1868,7 +2205,7 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   };
 
   const pollTelemetryOnce = (force = false) => {
-    if (!connectedDevice.value || state.isSimulating?.value || imageTransferState.isReceiving || hasPendingStage1()) {
+    if (!connectedDevice.value || state.isSimulating?.value || photoTransfer || cameraModeChange || hasPendingStage1()) {
       return;
     }
     const now = performance.now();
@@ -1889,6 +2226,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   const connectDevice = async (deviceId) => {
     clearTimeout(legacySensorTimer);
     stopTelemetryPolling();
+    failPhoto(t('vision.disconnected'));
+    resetVisionSession();
     updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
     resetRealPose();
     receiveBuffer = new Uint8Array(0);
@@ -1909,6 +2248,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
   const reconnectLast = async () => {
     clearTimeout(legacySensorTimer);
     stopTelemetryPolling();
+    failPhoto(t('vision.disconnected'));
+    resetVisionSession();
     updateFlightStatus({ isArmed: false, isFlying: false, isLanding: false, lowVoltageWarned: false });
     resetRealPose();
     receiveBuffer = new Uint8Array(0);
@@ -1939,6 +2280,11 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     resetRealPose,
     syncRealPoseToView,
     requestLiveTelemetry: () => pollTelemetryOnce(true),
+    setGroundCameraMode,
+    setGroundLineLab,
+    capturePhoto,
+    cancelPhoto,
+    saveLastPhoto,
     dispose() {
       pendingRealKeyQueue.length = 0;
       stopRealPoseAnim();
@@ -1955,9 +2301,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       currentExecutionAborter.value = null;
       responseWaitQueue.clear();
       receiveBuffer = new Uint8Array(0);
-      imageTransferState.fragments.clear();
-      imageTransferState.isReceiving = false;
-      imageTransferState.totalFragments = 0;
+      failPhoto(t('vision.disconnected'));
+      resetVisionSession();
       currentCommandPriority = COMMAND_PRIORITY.NORMAL;
       keyPressDebounce.clear();
     }

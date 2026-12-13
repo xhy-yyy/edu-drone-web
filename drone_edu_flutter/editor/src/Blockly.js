@@ -1,6 +1,7 @@
 // src/composables/Blockly.js [最终完整版]
 
 import { t, locale } from './locale.js';
+import { lineLabDefaults, lineLabKeys } from './vision.js';
 import { TEMPLATE_WORKSPACES } from './templates.js';
 import { installCustomDialogs, closeActiveDialog, openKeyPickerModal } from './dialogs.js';
 import {
@@ -120,7 +121,7 @@ const droneBlockDefinitions = [
   { id: 'fixed_point_current_position_height', nameKey: 'blockly.fixedPointCurrentPositionHeight', category: '动作', testing: true, testingNoteZh: '测试中：固件限高判断变量有偏差且仅 ±15cm/s，待真机实测调整', testingNoteEn: 'Testing: firmware height check needs verification on hardware', color: '#4CAF50', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100.0 }] },
   { id: 'line_following_flight', nameKey: 'blockly.lineFollowingFlight', category: '动作', testing: true, testingNoteZh: '测试中：固件循线误读 msg.params 而非 sdi_msg 且忽略方向参数，需 OpenMV 与固件修正', testingNoteEn: 'Testing: firmware line-following reads wrong msg buffer and ignores direction', color: '#4CAF50', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.front' }, { value: '02', labelKey: 'blockly.back' }, { value: '03', labelKey: 'blockly.left' }, { value: '04', labelKey: 'blockly.right' }] }] },
   { id: 'stop_line_following', nameKey: 'blockly.stopLineFollowing', category: '动作', testing: true, testingNoteZh: '测试中：配套循线飞行使用，待循线功能联调后启用', testingNoteEn: 'Testing: companion block for line following', color: '#4CAF50', inputs: [] },
-  { id: 'take_photo_save_c_drive', nameKey: 'blockly.takePhotoSaveCDrive', category: '动作', testing: true, testingNoteZh: '测试中：需 OpenMV 摄像头回传 JPEG，无摄像头会阻塞串口约 8 秒后报错', testingNoteEn: 'Testing: requires OpenMV camera; blocks UART for 8s without camera', color: '#4CAF50', inputs: [] },
+  { id: 'take_photo_save_c_drive', nameKey: 'blockly.takePhotoSaveCDrive', category: '动作', testing: true, testingNoteZh: 'OpenMV 下视拍照（0x2C）：通过飞控触发 OpenMV 拍 QQVGA JPEG 并蓝牙分片回传（带丢包自动重传），需电机未解锁时执行', testingNoteEn: 'OpenMV downward photo (0x2C): triggers OpenMV JPEG capture with BLE auto-retry; run while disarmed', color: '#4CAF50', inputs: [] },
   { id: 'qr_code_calibration_offset', nameKey: 'blockly.qrCodeCalibrationOffset', category: '动作', testing: true, testingNoteZh: '测试中：固件存在 float→uint64 越界强转，需 OpenMV 标定联调', testingNoteEn: 'Testing: firmware has float-to-uint64 cast issue; needs OpenMV calibration', color: '#4CAF50', inputs: [{ key: 'X_OFFSET', labelKey: 'blockly.xOffset', type: 'number', value: 0.0 }, { key: 'Y_OFFSET', labelKey: 'blockly.yOffset', type: 'number', value: 0.0 }] },
   { id: 'distance_offset', nameKey: 'blockly.distanceOffset', category: '动作', testing: true, testingNoteZh: '测试中：仅用于 OpenMV 距离比例参数微调，固件存在 float→uint64 强转', testingNoteEn: 'Testing: OpenMV distance ratio trim with firmware cast issue', color: '#4CAF50', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.frontBackDirection' }, { value: '02', labelKey: 'blockly.leftRightDirection' }] }, { key: 'OFFSET_TYPE', labelKey: 'blockly.offsetType', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.offsetLong' }, { value: '02', labelKey: 'blockly.offsetShort' }] }] },
   { id: 'control_drone_servo', nameKey: 'blockly.controlDroneServo', category: '动作', testing: true, testingNoteZh: '测试中：需外接红外/舵机扩展板（IRServo）实测', testingNoteEn: 'Testing: requires optional IR/Servo expansion board', color: '#4CAF50', inputs: [{ key: 'ANGLE', labelKey: 'blockly.angle', type: 'number', value: 90 }] },
@@ -136,7 +137,13 @@ const droneBlockDefinitions = [
   { id: 'switch_prev_open_mv_mode', nameKey: 'blockly.switchPrevOpenMvMode', category: '设置', testing: true, testingNoteZh: '测试中：需前视副 OpenMV 摄像头模块实测', testingNoteEn: 'Testing: requires front sub-OpenMV module', color: '#E91E63', inputs: [{ key: 'MODE', labelKey: 'blockly.mode', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.qrCode' }, { value: '02', labelKey: 'blockly.colorDetection' }] }] },
   { id: 'set_programming_station_tag', nameKey: 'blockly.setProgrammingStationTag', category: '设置', testing: true, testingNoteZh: '测试中：积木缺少标签 ID 输入参数，当前固定发送 0', testingNoteEn: 'Testing: missing tag ID input parameter (always sends 0)', color: '#E91E63', inputs: [] },
   { id: 'set_programming_station_takeoff_height', nameKey: 'blockly.setProgrammingStationTakeoffHeight', category: '设置', testing: true, testingNoteZh: '测试中：仅影响离线无屏编程台参数，不影响蓝牙起飞积木', testingNoteEn: 'Testing: only affects offline programming station, not BLE take_off', color: '#E91E63', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100 }] },
-  { id: 'set_line_following_lab_threshold', nameKey: 'blockly.setLineFollowingLabThreshold', category: '设置', testing: true, testingNoteZh: '测试中：积木缺少 6 路 LAB 阈值参数，当前发送全 0 会清空阈值', testingNoteEn: 'Testing: missing 6 LAB threshold inputs (currently sends all zeros)', color: '#E91E63', inputs: [] }
+  {
+    id: 'set_line_following_lab_threshold', nameKey: 'blockly.setLineFollowingLabThreshold',
+    category: '设置', color: '#E91E63',
+    inputs: lineLabKeys.map((key, index) => ({
+      key, label: key.replace('_', ' '), type: 'number', value: lineLabDefaults[index],
+    })),
+  },
 ];
 
 class FieldKeyInput extends Blockly.FieldDropdown {
@@ -188,6 +195,7 @@ class FieldKeyInput extends Blockly.FieldDropdown {
 
 const eventBlockDefinitions = [
   { id: 'when_run_clicked', nameKey: 'blockly.whenRunClicked', category: '事件', color: '#FFBF00', hat: true },
+  { id: 'when_simulate_clicked', nameKey: 'blockly.whenSimulateClicked', category: '事件', color: '#FFBF00', hat: true },
   { id: 'when_key_pressed', nameKey: 'blockly.whenKeyPressed', category: '事件', color: '#FFBF00', hat: true, inputs: [
       { key: 'KEY', type: 'key', value: ' ' } ] },
   { id: 'wait_until_key', nameKey: 'blockly.waitUntilKey', category: '事件', color: '#F59E0B', inputs: [
@@ -212,7 +220,7 @@ const sensorBlockDefinitions = [
   { id: 'sensor_gyro_z', nameKey: 'blockly.sensorGyroZ', category: '传感器', testing: true, testingNoteZh: '测试中：固件 pzstudio_unpack.cpp:151 误调 GetAccelerometer 读取陀螺仪通道', testingNoteEn: 'Testing: firmware calls GetAccelerometer instead of GetGyroscope', color: '#5BC2E7', output: 'Number' },
   { id: 'sensor_offset_x', nameKey: 'blockly.sensorOffsetX', category: '传感器', testing: true, testingNoteZh: '测试中：需 OpenMV 校准，返回静态校准参数而非实时视觉偏差', testingNoteEn: 'Testing: static OpenMV calibration parameter', color: '#5BC2E7', output: 'Number' },
   { id: 'sensor_offset_y', nameKey: 'blockly.sensorOffsetY', category: '传感器', testing: true, testingNoteZh: '测试中：需 OpenMV 校准，返回静态校准参数而非实时视觉偏差', testingNoteEn: 'Testing: static OpenMV calibration parameter', color: '#5BC2E7', output: 'Number' },
-  { id: 'sensor_qr_code_id', nameKey: 'blockly.sensorQrCodeId', category: '传感器', testing: true, testingNoteZh: '测试中：需下视 OpenMV 视觉模块，无模块固定返回 -1', testingNoteEn: 'Testing: requires OpenMV camera (returns -1 without it)', color: '#5BC2E7', output: 'Number' }
+  { id: 'sensor_qr_code_id', nameKey: 'blockly.sensorQrCodeId', category: '传感器', color: '#5BC2E7', output: 'Number' }
 ];
 
 // --- 导出的组合式函数 ---
@@ -520,6 +528,7 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
         <xml xmlns="https://developers.google.com/blockly/xml" id="toolbox" style="display: none">
           <category name="${t('blockly.events')}" colour="#FFBF00">
             <block type="drone_when_run_clicked"></block>
+            <block type="drone_when_simulate_clicked"></block>
             <block type="drone_when_key_pressed"></block>
             <block type="drone_wait_until_key"></block>
             <block type="drone_is_key_pressed"></block>
@@ -918,6 +927,8 @@ export function createBlockly(reportFileError, download, pickFile, showStatus = 
       const body = next ? javascriptGenerator.blockToCode(next) : '';
       if (block.type === 'drone_when_run_clicked') {
         sections.push(`// ${t('blockly.whenRunClicked')}\nasync function onRunClicked() {\n${indentCode(body)}\n}`);
+      } else if (block.type === 'drone_when_simulate_clicked') {
+        sections.push(`// ${t('blockly.whenSimulateClicked')}\nasync function onSimulateClicked() {\n${indentCode(body)}\n}`);
       } else if (block.type === 'drone_when_key_pressed') {
         const key = block.getFieldValue('KEY') === ' ' ? 'Space' : block.getFieldValue('KEY');
         sections.push(`// ${t('blockly.whenKeyPressed')} [${key}]\nasync function onKey_${String(key).replace(/\W/g, '_')}() {\n${indentCode(body)}\n}`);

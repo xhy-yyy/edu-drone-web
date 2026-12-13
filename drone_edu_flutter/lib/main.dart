@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show LicenseEntryWithLineBreaks, LicenseRegistry, TargetPlatform,
+        defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'workspace/april_tag.dart';
 import 'workspace/block_guide.dart';
 import 'workspace/drone_3d_arena.dart';
 import 'workspace/drone_stage.dart';
@@ -15,9 +18,14 @@ import 'workspace/workspace.dart';
 const _orientationChannel = EventChannel(
   'com.edudrone.drone_edu_flutter/orientation_sensor',
 );
+const _blackLineLab = [0, 35, -20, 20, -20, 20];
+const _factoryLineLab = [0, 4, -36, 15, -30, 5];
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield const LicenseEntryWithLineBreaks(['AprilTag'], aprilTag36h11License);
+  });
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     await SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
@@ -1202,113 +1210,804 @@ class _WorkspacePageState extends State<WorkspacePage> {
     }
   }
 
-  Future<void> _showPhotoPreviewDialog(DronePhoto photo) async {
-    if (!mounted) return;
-    final kb = (photo.byteLength / 1024).toStringAsFixed(1);
+  Future<void> _showVisionDialog() async {
     await _showOverlayDialog<void>(
-      builder: (context) {
-        final size = MediaQuery.sizeOf(context);
-        final tight = size.height < 500 || size.width < 520;
-        final modalW = (size.width * (tight ? 0.92 : 0.72)).clamp(300.0, 620.0);
-        final modalH = (size.height * (tight ? 0.90 : 0.78)).clamp(240.0, 520.0);
-        return Dialog(
-          backgroundColor: const Color(0xFFF8FCFF),
-          insetPadding: EdgeInsets.all(tight ? 8 : 20),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: SizedBox(
-            width: modalW,
-            height: modalH,
-            child: Padding(
-              padding: EdgeInsets.all(tight ? 10 : 14),
+      builder: (context) => ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final vision = controller.vision;
+          final controlsEnabled = controller.canUseGroundCamera;
+          final lineLab = vision.lineLab;
+          final isReceivingPhoto = vision.photoStatus == 'receiving';
+          final lineMode = vision.downMode == 'line';
+          final modeError = vision.modeError;
+          final modeLabel = isReceivingPhoto
+              ? text('拍照模式', 'Photo mode')
+              : lineMode
+              ? text('巡线模式', 'Line mode')
+              : text('AprilTag 模式', 'AprilTag mode');
+          final cameraActive =
+              controller.connected != null &&
+              !controller.simulating &&
+              !isReceivingPhoto;
+          final modeFeedback = cameraActive
+              ? switch (vision.downMode) {
+                  _ when vision.modeSwitching => (
+                    text(
+                      '正在等待飞控确认相机设置',
+                      'Waiting for the flight controller to confirm the camera settings',
+                    ),
+                    Icons.hourglass_top_rounded,
+                    const Color(0xFF0369A1),
+                    const Color(0xFFE0F2FE),
+                  ),
+                  _ when modeError != null => (
+                    text('相机设置未确认', 'Camera settings unconfirmed'),
+                    Icons.error_outline_rounded,
+                    const Color(0xFF9F1239),
+                    const Color(0xFFFFE4E6),
+                  ),
+                  'line' || 'tag' => (
+                    '$modeLabel · ${text('飞控已确认', 'Confirmed by flight controller')}',
+                    Icons.check_circle_outline_rounded,
+                    const Color(0xFF065F46),
+                    const Color(0xFFD1FAE5),
+                  ),
+                  _ => null,
+                }
+              : null;
+          final showLineTest =
+              controlsEnabled &&
+              lineMode &&
+              !vision.modeSwitching &&
+              modeError == null;
+          final tagStatus = switch (vision.telemetry) {
+            _ when controller.connected == null => text(
+              '连接飞机后自动读取识别结果',
+              'Connect to read tag results automatically',
+            ),
+            _ when controller.simulating => text(
+              '模拟运行中，暂停读取实机标签',
+              'Reading aircraft tags is paused during simulation',
+            ),
+            _ when vision.photoStatus == 'receiving' => text(
+              '拍照期间暂停读取标签',
+              'Tag readings paused during photo capture',
+            ),
+            'available' when vision.tagId != null => text(
+              '已识别标签 #${vision.tagId}',
+              'Tag #${vision.tagId} detected',
+            ),
+            'available' => text(
+              '已开始读取，暂未检测到标签',
+              'Tag readings active, no tag detected',
+            ),
+            'unsupported' => text(
+              '飞机遥测未提供标签结果',
+              'Aircraft telemetry has no tag data',
+            ),
+            'stale' => text(
+              '视觉遥测中断，等待恢复',
+              'Vision telemetry interrupted, waiting to resume',
+            ),
+            _ => text(
+              '已连接，等待首帧视觉遥测',
+              'Connected, waiting for the first vision reading',
+            ),
+          };
+          final photoKb = (vision.photoBytes / 1024).toStringAsFixed(1);
+          final retryHint = vision.photoRetries > 0
+              ? text(' · 自动重传 ${vision.photoRetries} 次', ' · ${vision.photoRetries} retries')
+              : '';
+          final photoStatus = switch (vision.photoStatus) {
+            'receiving' when vision.photoFragments > 0 => text(
+              '正在回传照片 · ${vision.photoFragments} 片 ($photoKb KB)$retryHint',
+              'Receiving photo · ${vision.photoFragments} fragments ($photoKb KB)$retryHint',
+            ),
+            'receiving' when vision.photoStage == 'capturing' => text(
+              '飞控已确认，等待下视 OpenMV 拍照压缩…',
+              'Flight controller acknowledged, waiting for OpenMV JPEG…',
+            ),
+            'receiving' => text(
+              '正在发送拍照指令 (0x2C)…$retryHint',
+              'Sending photo request (0x2C)…$retryHint',
+            ),
+            'complete' => () {
+              final sec = vision.photoDurationMs != null
+                  ? ' · ${(vision.photoDurationMs! / 1000).toStringAsFixed(1)}s'
+                  : '';
+              final sizePart = vision.photoBytes > 0 ? ' · $photoKb KB' : '';
+              return text('照片已接收$sizePart$sec', 'Photo received$sizePart$sec');
+            }(),
+            'error' => vision.photoError ?? text('拍照失败', 'Photo failed'),
+            _ => null,
+          };
+          final laserAlt = (controller.readings['laserHeight'] ?? 0).toDouble();
+          final lastPhoto = controller.lastPhoto;
+          final photos = controller.photoHistory;
+          return AlertDialog(
+            scrollable: true,
+            title: Row(
+              children: [
+                const Icon(Icons.photo_camera_outlined, size: 20, color: Color(0xFF0284C7)),
+                const SizedBox(width: 8),
+                Expanded(child: Text(text('OpenMV 视觉与拍照', 'OpenMV Vision & Photo'))),
+              ],
+            ),
+            content: SizedBox(
+              width: 390,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 26,
-                        height: 26,
+                  Text(
+                    text('下视相机 (OpenMV)', 'Downward-facing camera (OpenMV)'),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  if (modeFeedback case (
+                    final label,
+                    final icon,
+                    final ink,
+                    final fill,
+                  )) ...[
+                    const SizedBox(height: 4),
+                    Semantics(
+                      liveRegion: true,
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFE0F2FE),
+                          color: fill,
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Icon(
-                          Icons.photo_camera_rounded,
-                          size: 16,
-                          color: Color(0xFF0284C7),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Row(
                           children: [
-                            Text(
-                              text('无人机拍照预览', 'Drone Photo Preview'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF0F2942),
-                              ),
-                            ),
-                            Text(
-                              '${photo.filename} · $kb KB',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF64748B),
+                            Icon(icon, size: 17, color: ink),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                label,
+                                style: TextStyle(
+                                  color: ink,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
+                    ),
+                    if (modeError != null) Text(modeError),
+                  ],
+                  if (!cameraActive ||
+                      (!lineMode && !vision.modeSwitching && modeError == null)) ...[
+                    Text(tagStatus, style: Theme.of(context).textTheme.titleSmall),
+                    if (cameraActive &&
+                        vision.telemetry == 'available' &&
+                        vision.tagId == null)
+                      Text(
+                        text(
+                          '将标签放到下视镜头的视野内。',
+                          'Place the tag in view of the downward-facing camera.',
                         ),
-                        onPressed: () => Navigator.pop(context),
-                        child: Text(text('关闭', 'Close')),
+                      ),
+                  ],
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Tooltip(
+                        message: lineMode
+                            ? text('切换到 AprilTag 模式', 'Switch to AprilTag mode')
+                            : text('切换到巡线模式', 'Switch to line mode'),
+                        child: OutlinedButton.icon(
+                          onPressed: controlsEnabled
+                              ? () => controller.invoke(
+                                  'setGroundCameraMode',
+                                  lineMode ? 'downTag' : 'downLine',
+                                )
+                              : null,
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                          label: Text(modeLabel),
+                        ),
+                      ),
+                      if (lineMode)
+                        OutlinedButton(
+                          onPressed: controlsEnabled ? _showLineLabDialog : null,
+                          child: Text(text('巡线 LAB 阈值', 'Line LAB thresholds')),
+                        ),
+                    ],
+                  ),
+                  if (lineMode && lineLab != null)
+                    Text(
+                      '${text('飞控已确认', 'Flight controller confirmed')} · '
+                      'L ${lineLab[0]}–${lineLab[1]} · A ${lineLab[2]}–${lineLab[3]} · B ${lineLab[4]}–${lineLab[5]}',
+                    ),
+                  if (showLineTest) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      text('黑线地面测试', 'Ground test for black-line detection'),
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    Text(
+                      text(
+                        '保持飞机在地面且电机锁定，用浅色哑光板贴黑色胶带，来回移入和移出下视镜头中央。',
+                        'Keep the drone on the ground and disarmed. Move a strip of black tape on a light matte board into and out of the camera’s central view.',
+                      ),
+                    ),
+                    Text(
+                      text(
+                        '观察 OpenMV 板上的绿灯。识别到线时亮，移走黑线后应熄灭。网页收不到实机识线结果。',
+                        'Watch the green LED on the OpenMV board. It lights when a line is detected and goes out when the line is removed. The Web app receives no line-detection results.',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: controlsEnabled
+                            ? () => controller.invoke('capturePhoto')
+                            : null,
+                        icon: isReceivingPhoto
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.photo_camera_outlined),
+                        label: Text(
+                          isReceivingPhoto
+                              ? text('回传中…', 'Receiving…')
+                              : text('OpenMV 拍照', 'Take Photo'),
+                        ),
+                      ),
+                      if (isReceivingPhoto)
+                        OutlinedButton.icon(
+                          onPressed: () => controller.invoke('cancelPhoto'),
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          label: Text(text('取消拍照', 'Cancel')),
+                        ),
+                      if (lastPhoto != null && !isReceivingPhoto)
+                        OutlinedButton.icon(
+                          onPressed: () => _showPhotoPreviewDialog(lastPhoto),
+                          icon: const Icon(Icons.fullscreen_rounded, size: 17),
+                          label: Text(text('查看大图', 'View Photo')),
+                        ),
+                    ],
+                  ),
+                  if (isReceivingPhoto) ...[
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: const LinearProgressIndicator(minHeight: 5),
+                    ),
+                  ],
+                  if (photoStatus != null) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: vision.photoStatus == 'error'
+                            ? const Color(0xFFFEF2F2)
+                            : vision.photoStatus == 'complete'
+                            ? const Color(0xFFECFDF5)
+                            : const Color(0xFFF0F9FF),
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(
+                          color: vision.photoStatus == 'error'
+                              ? const Color(0xFFFCA5A5)
+                              : vision.photoStatus == 'complete'
+                              ? const Color(0xFF6EE7B7)
+                              : const Color(0xFFBAE6FD),
+                        ),
+                      ),
+                      child: Text(
+                        photoStatus,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: vision.photoStatus == 'error'
+                              ? const Color(0xFFDC2626)
+                              : vision.photoStatus == 'complete'
+                              ? const Color(0xFF047857)
+                              : const Color(0xFF0369A1),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (lastPhoto != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F172A),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(color: const Color(0xFFBAE6FD)),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          GestureDetector(
+                            onTap: () => _showPhotoPreviewDialog(lastPhoto),
+                            child: SizedBox(
+                              height: 148,
+                              child: Image.memory(
+                                lastPhoto.bytes,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => Center(
+                                  child: Text(
+                                    text('图像解码失败', 'Unable to decode image'),
+                                    style: const TextStyle(color: Colors.white70),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Container(
+                            color: const Color(0xFFF8FCFF),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${(lastPhoto.byteLength / 1024).toStringAsFixed(1)} KB'
+                                    '${lastPhoto.fragments != null ? ' · ${lastPhoto.fragments} 片' : ''}'
+                                    '${lastPhoto.durationMs != null ? ' · ${(lastPhoto.durationMs! / 1000).toStringAsFixed(1)}s' : ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF334155),
+                                    ),
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  ),
+                                  onPressed: () => controller.invoke('savePhoto', lastPhoto.filename),
+                                  icon: const Icon(Icons.download_rounded, size: 15),
+                                  label: Text(text('保存', 'Save')),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (photos.length > 1) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        text('本次拍摄记录 (${photos.length})', 'Session Captures (${photos.length})'),
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      SizedBox(
+                        height: 54,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: photos.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 6),
+                          itemBuilder: (_, index) {
+                            final item = photos[index];
+                            return GestureDetector(
+                              onTap: () => _showPhotoPreviewDialog(item),
+                              child: Container(
+                                width: 72,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0F172A),
+                                  borderRadius: BorderRadius.circular(7),
+                                  border: Border.all(
+                                    color: index == 0
+                                        ? const Color(0xFF0284C7)
+                                        : const Color(0xFFCBD5E1),
+                                    width: index == 0 ? 1.8 : 1,
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Image.memory(
+                                  item.bytes,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => const Icon(
+                                    Icons.broken_image_outlined,
+                                    color: Colors.white54,
+                                    size: 18,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
+                  if (controller.connected != null &&
+                      !controller.armed &&
+                      laserAlt >= 0.08) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      text(
+                        '提示：当前激光高度 ${laserAlt.toStringAsFixed(2)} m，手持对准拍摄时请保持电机未解锁。',
+                        'Note: Laser height is ${laserAlt.toStringAsFixed(2)} m. Keep motors disarmed while holding to aim.',
+                      ),
+                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF0369A1)),
+                    ),
+                  ],
+                  if (!controlsEnabled &&
+                      !vision.modeSwitching &&
+                      !isReceivingPhoto) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      controller.connected == null
+                          ? text(
+                              '请先连接飞机蓝牙后再进行模式切换与拍照。',
+                              'Connect Bluetooth to the drone before changing modes or taking photos.',
+                            )
+                          : text(
+                              '飞行或程序执行期间禁止拍照与切模式，请降落且电机未解锁后再操作。',
+                              'Disarm motors and stop flight programs before taking photos or changing camera modes.',
+                            ),
+                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(text('关闭', 'Close')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showSimulationTagDialog() async {
+    final current = controller.vision.demoTagId;
+    final initial = current >= 0 ? current : 4;
+    int? draft = initial;
+    final selected = await _showOverlayDialog<int>(
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) {
+          final id = draft;
+          final valid = id != null && id >= 0 && id <= aprilTag36h11MaxId;
+          return AlertDialog(
+            title: Text(text('仿真 AprilTag', 'Simulated AprilTag')),
+            scrollable: true,
+            content: SizedBox(
+              width: 260,
+              child: TextFormField(
+                initialValue: '$initial',
+                autofocus: true,
+                selectAllOnFocus: true,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: text('标签编号', 'Tag ID'),
+                  helperText: '0–$aprilTag36h11MaxId',
+                  errorText: valid
+                      ? null
+                      : text('请输入有效的标签编号', 'Enter a valid tag ID'),
+                ),
+                onChanged: (value) => setState(() {
+                  draft = int.tryParse(value.trim(), radix: 10);
+                }),
+                onFieldSubmitted: (_) {
+                  if (valid) Navigator.pop(context, id);
+                },
+              ),
+            ),
+            actions: [
+              if (current >= 0)
+                TextButton(
+                  onPressed: () => Navigator.pop(context, -1),
+                  child: Text(text('移除标签', 'Remove tag')),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(text('取消', 'Cancel')),
+              ),
+              FilledButton(
+                onPressed: valid ? () => Navigator.pop(context, id) : null,
+                child: Text(text('应用', 'Apply')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (mounted && selected != null) {
+      controller.invoke('setVisionDemoTag', '$selected');
+    }
+  }
+
+  Future<void> _showLineLabDialog({bool simulation = false}) async {
+    final stored = simulation ? controller.vision.simLineLab : controller.vision.lineLab;
+    final draft = <int?>[...stored ?? _blackLineLab];
+    var presetRevision = 0;
+    final minimum = text('最小', 'min');
+    final maximum = text('最大', 'max');
+    final labels = ['L $minimum', 'L $maximum', 'A $minimum', 'A $maximum', 'B $minimum', 'B $maximum'];
+    final selected = await _showOverlayDialog<List<int>>(
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) {
+          void loadPreset(List<int> values) {
+            setState(() {
+              draft.setAll(0, values);
+              presetRevision++;
+            });
+          }
+
+          bool inRange(int index) {
+            final value = draft[index];
+            return value != null &&
+                value >= (index < 2 ? 0 : -128) &&
+                value <= (index < 2 ? 100 : 127);
+          }
+
+          final inBounds = List.generate(6, inRange).every((value) => value);
+          final valid = inBounds && [0, 2, 4].every((index) => draft[index]! <= draft[index + 1]!);
+          return AlertDialog(
+            scrollable: true,
+            title: Text(simulation
+                ? text('仿真巡线 LAB 阈值', 'Simulated line LAB thresholds')
+                : text('巡线 LAB 阈值', 'Line LAB thresholds')),
+            content: SizedBox(
+              width: 270,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: () => loadPreset(_blackLineLab),
+                        child: Text(text('黑线预设', 'Black line preset')),
+                      ),
+                      TextButton(
+                        onPressed: () => loadPreset(_factoryLineLab),
+                        child: Text(text('原厂阈值', 'Factory thresholds')),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        color: const Color(0xFF0F172A),
-                        child: InteractiveViewer(
-                          minScale: 1.0,
-                          maxScale: 4.0,
-                          child: Image.memory(
-                            photo.bytes,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: Text(
-                                  text('图像解码失败', 'Unable to decode image'),
-                                  style: const TextStyle(color: Colors.white70),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      for (var index = 0; index < labels.length; index++)
+                        SizedBox(
+                          width: 124,
+                          child: TextFormField(
+                            key: ValueKey((index, presetRevision)),
+                            initialValue: '${draft[index] ?? ''}',
+                            keyboardType: const TextInputType.numberWithOptions(signed: true),
+                            decoration: InputDecoration(
+                              labelText: labels[index],
+                              errorText: inRange(index) ? null : (index < 2 ? '0–100' : '−128–127'),
+                            ),
+                            onChanged: (value) => setState(() {
+                              draft[index] = int.tryParse(value.trim(), radix: 10);
+                            }),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(inBounds && !valid
+                      ? text('每组最小值须小于或等于最大值。', 'Each minimum must be at most its maximum.')
+                      : simulation
+                      ? text('仿真地面测试线的 LAB 值为 2、0、0。', 'The simulated test line has LAB values 2, 0, 0.')
+                      : text('黑线预设适合浅色地面上的哑光黑胶带。应用后切到巡线模式，在地面观察 OpenMV 的绿色识别灯。',
+                          'The black line preset is for matte black tape on a light surface. Apply it, select line mode and check the green OpenMV indicator on the ground.')),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(text('取消', 'Cancel')),
+              ),
+              FilledButton(
+                onPressed: valid ? () => Navigator.pop(context, draft.cast<int>().toList()) : null,
+                child: Text(text('应用', 'Apply')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (mounted && selected != null) {
+      controller.invoke(simulation ? 'setSimLineLab' : 'setGroundLineLab', jsonEncode(selected));
+    }
+  }
+
+  Future<void> _editSimCameraTarget() => controller.vision.simCameraMode == 'line'
+      ? _showLineLabDialog(simulation: true)
+      : _showSimulationTagDialog();
+
+  bool get _simVisualDetected => controller.vision.simCameraMode == 'line'
+      ? controller.readings['simLineDetected'] == 1
+      : (controller.readings['qrCodeId'] ?? -1) >= 0;
+
+  Future<void> _showPhotoPreviewDialog(DronePhoto initialPhoto) async {
+    if (!mounted) return;
+    final history = controller.photoHistory.isNotEmpty
+        ? List<DronePhoto>.from(controller.photoHistory)
+        : <DronePhoto>[initialPhoto];
+    var currentIndex = history.indexWhere((p) => p.filename == initialPhoto.filename);
+    if (currentIndex < 0) {
+      history.insert(0, initialPhoto);
+      currentIndex = 0;
+    }
+    await _showOverlayDialog<void>(
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final photo = history[currentIndex];
+            final kb = (photo.byteLength / 1024).toStringAsFixed(1);
+            final metaParts = <String>[
+              photo.filename,
+              '$kb KB',
+              if (photo.fragments != null)
+                text('${photo.fragments} 片', '${photo.fragments} chunks'),
+              if (photo.durationMs != null)
+                '${(photo.durationMs! / 1000).toStringAsFixed(1)}s',
+            ];
+            final size = MediaQuery.sizeOf(context);
+            final tight = size.height < 500 || size.width < 520;
+            final modalW = (size.width * (tight ? 0.92 : 0.72)).clamp(300.0, 640.0);
+            final modalH = (size.height * (tight ? 0.90 : 0.80)).clamp(240.0, 540.0);
+            return Dialog(
+              backgroundColor: const Color(0xFFF8FCFF),
+              insetPadding: EdgeInsets.all(tight ? 8 : 20),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              child: SizedBox(
+                width: modalW,
+                height: modalH,
+                child: Padding(
+                  padding: EdgeInsets.all(tight ? 10 : 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2FE),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.photo_camera_rounded,
+                              size: 16,
+                              color: Color(0xFF0284C7),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  history.length > 1
+                                      ? '${text('无人机拍照预览', 'Drone Photo Preview')} (${currentIndex + 1}/${history.length})'
+                                      : text('无人机拍照预览', 'Drone Photo Preview'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF0F2942),
+                                  ),
+                                ),
+                                Text(
+                                  metaParts.join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (history.length > 1) ...[
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.chevron_left_rounded),
+                              tooltip: text('上一张', 'Previous'),
+                              onPressed: currentIndex > 0
+                                  ? () => setModalState(() => currentIndex--)
+                                  : null,
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.chevron_right_rounded),
+                              tooltip: text('下一张', 'Next'),
+                              onPressed: currentIndex < history.length - 1
+                                  ? () => setModalState(() => currentIndex++)
+                                  : null,
+                            ),
+                          ],
+                          const SizedBox(width: 4),
+                          IconButton(
+                            icon: const Icon(Icons.download_rounded),
+                            tooltip: text('保存照片', 'Save photo'),
+                            onPressed: () =>
+                                controller.invoke('savePhoto', photo.filename),
+                          ),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                            ),
+                            onPressed: () => Navigator.pop(context),
+                            child: Text(text('关闭', 'Close')),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            color: const Color(0xFF0F172A),
+                            child: InteractiveViewer(
+                              minScale: 1.0,
+                              maxScale: 5.0,
+                              child: Image.memory(
+                                photo.bytes,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20),
+                                    child: Text(
+                                      text('图像解码失败', 'Unable to decode image'),
+                                      style: const TextStyle(color: Colors.white70),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -1955,6 +2654,30 @@ class _WorkspacePageState extends State<WorkspacePage> {
         ),
       ),
       (
+        id: 'vision_tag',
+        category: 'sensor',
+        tag: 'AprilTag',
+        icon: Icons.qr_code_2_rounded,
+        accent: const Color(0xFF0D9488),
+        title: text('AprilTag 识别点灯', 'AprilTag Light Demo'),
+        desc: text(
+          '模拟起飞到 1 米，在 4 号标签正上方悬停并根据识别结果点灯，最后降落。',
+          'Take off to 1 m in simulation, hover over tag #4 and change the light when it is detected, then land.',
+        ),
+      ),
+      (
+        id: 'vision_line_lab',
+        category: 'sensor',
+        tag: text('仅仿真', 'Simulation'),
+        icon: Icons.tune_rounded,
+        accent: const Color(0xFF0D9488),
+        title: text('巡线 LAB 空中识线', 'Airborne Line Detection with LAB'),
+        desc: text(
+          '起飞至 1 米，识别后沿黑线飞到终点再降落。飞行中可改仿真 LAB 观察丢线悬停和恢复。',
+          'Take off to 1 m and follow the detected line to its end. Adjust simulated LAB to see the aircraft hover and resume.',
+        ),
+      ),
+      (
         id: 'sensors',
         category: 'sensor',
         tag: text('常驻叠加', 'Telemetry'),
@@ -2573,23 +3296,27 @@ class _WorkspacePageState extends State<WorkspacePage> {
 
   Future<void> _showFullScreen3DArena() async {
     if (!mounted) return;
+    ModalRoute<dynamic>? arenaRoute;
     bool onArenaKey(KeyEvent event) {
       final mapped = _mapBlocklyKey(event);
       if (mapped == null) return false;
-      if (event is KeyDownEvent && controller.ready) {
+      final arenaIsCurrent = arenaRoute?.isCurrent == true;
+      if (arenaIsCurrent && event is KeyDownEvent && controller.ready) {
         controller.invoke('keyDown', mapped);
       } else if (event is KeyUpEvent && controller.ready) {
         controller.invoke('keyUp', mapped);
       }
-      // Consume KeyDown / KeyRepeat / KeyUp so focused dialog buttons never steal Space/Arrows
-      return true;
+      // Keep arena shortcuts scoped to its route so a nested dialog can edit text.
+      return arenaIsCurrent;
     }
 
     bool manualVirtualKeys = false;
     HardwareKeyboard.instance.addHandler(onArenaKey);
     try {
       await _showOverlayDialog<void>(
-        builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext) {
+          arenaRoute = ModalRoute.of(dialogContext);
+          return StatefulBuilder(
           builder: (context, setModalState) => ListenableBuilder(
             listenable: Listenable.merge([controller, controller.telemetryTick]),
             builder: (context, _) {
@@ -2839,6 +3566,11 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           armed: controller.armed,
                           executing: controller.executing,
                           simulating: controller.simulating,
+                          demoTagId: controller.vision.demoTagId,
+                          onEditDemoTag: _editSimCameraTarget,
+                          simCameraMode: controller.vision.simCameraMode,
+                          simVisualDetected: _simVisualDetected,
+                          allowIdleDemoTag: true,
                           ledColor: ledColor,
                           trail: controller.flightTrail,
                           timeScale: controller.simTimeScale,
@@ -2989,7 +3721,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
           );
             },
           ),
-        ),
+          );
+        },
       );
     } finally {
       HardwareKeyboard.instance.removeHandler(onArenaKey);
@@ -3770,6 +4503,25 @@ class _WorkspacePageState extends State<WorkspacePage> {
           heading: text('飞行状态', 'Flight View'),
           compact: tight,
           actions: [
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: text('OpenMV 视觉与拍照', 'OpenMV Vision & Photo'),
+              onPressed: controller.ready ? _showVisionDialog : null,
+              icon: controller.vision.photoStatus == 'receiving'
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF0284C7),
+                      ),
+                    )
+                  : const Icon(
+                      Icons.visibility_outlined,
+                      size: 17,
+                      color: Color(0xFF0284C7),
+                    ),
+            ),
             if (controller.lastPhoto != null)
               IconButton(
                 visualDensity: VisualDensity.compact,
@@ -3891,6 +4643,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     armed: controller.armed,
                     executing: controller.executing,
                     simulating: controller.simulating,
+                    demoTagId: controller.vision.demoTagId,
+                    onEditDemoTag: _editSimCameraTarget,
+                    simCameraMode: controller.vision.simCameraMode,
+                    simVisualDetected: _simVisualDetected,
                     deviceName: controller.connected,
                     disconnectedLabel: text('未连接', 'Disconnected'),
                     x: lx,

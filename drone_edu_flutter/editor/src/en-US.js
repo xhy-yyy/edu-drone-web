@@ -87,6 +87,34 @@ export default {
   },
 
   // Console logs
+  vision: {
+    cameraLocked: 'Enter the device PIN before changing the camera mode.',
+    invalidMode: 'This camera mode is unavailable.',
+    modeGroundRequired: 'Motors must be disarmed before changing the camera mode.',
+    modeBusy: 'The camera mode is being changed.',
+    modeTimeout: 'The flight controller did not confirm the camera mode.',
+    lineLabTimeout: 'The flight controller did not confirm the LAB thresholds.',
+    invalidLineLab: 'Check the LAB bounds: L is 0–100, A and B are −128–127, and each minimum must be at most its maximum.',
+    simProgramOnly: 'Start this program from the 3D simulator.',
+    simLineTakeoffRequired: 'Take off in the simulator before starting line following.',
+    simLineDirectionMismatch: 'The requested direction does not follow the simulated line.',
+    simLineFollowing: 'Following the detected line',
+    simLineWaiting: 'Line lost · hovering until detected',
+    simLineEnd: 'Reached the end of the simulated line',
+    groundRequired: 'Motors must be disarmed (not flying) before taking a photo.',
+    deviceLocked: 'Enter the device PIN before taking a photo.',
+    photoBusy: 'A photo transfer is in progress.',
+    photoCancelled: 'Photo transfer cancelled.',
+    photoNoResponse: 'Photo capture timed out waiting for the flight controller to acknowledge (0x2C).',
+    photoNoImage: 'Photo capture timed out. The flight controller acknowledged, but OpenMV sent no image data.',
+    photoStalled: 'Photo transfer stalled after {count} fragments (auto-retry exhausted).',
+    photoAckFailed: 'Could not acknowledge the photo fragment over Bluetooth.',
+    photoFailed: 'The flight controller waited 8s with no photo from OpenMV. Check the UART wiring and OpenMV main.py (JPEG must be ≤ 10 KB).',
+    photoIncomplete: 'The received JPEG is incomplete or invalid.',
+    photoUnavailable: 'This photo is no longer available.',
+    photoSaved: 'Photo saved',
+    disconnected: 'Bluetooth disconnected during photo transfer.',
+  },
   logs: {
     workspaceBlocksChanged: 'Workspace blocks count changed',
     sensorDataChanged: 'Sensor data changed, updating display',
@@ -194,6 +222,7 @@ export default {
 
     // Block names - Events
     whenRunClicked: 'When ▶️ Clicked',
+    whenSimulateClicked: 'When 3D Simulation Starts',
     whenKeyPressed: 'When Key Pressed',
     whenClicked: 'When This Module Group Clicked',
     waitUntilKey: 'Wait Until Key',
@@ -214,7 +243,7 @@ export default {
     sensorGyroZ: 'Gyroscope Z',
     sensorOffsetX: 'X Offset',
     sensorOffsetY: 'Y Offset',
-    sensorQrCodeId: 'QR Code ID',
+    sensorQrCodeId: 'AprilTag ID',
 
     // Input labels
     height: 'Height (cm)',

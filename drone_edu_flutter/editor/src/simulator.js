@@ -1,6 +1,7 @@
 import * as Blockly from 'blockly/core';
 import { javascriptGenerator } from 'blockly/javascript';
 import { locale, t } from './locale.js';
+import { lineLabFromBlock, readSimVision, simLineTrack, validLineLab } from './vision.js';
 import { planStuntTrajectory, STUNT_BLOCK_IDS } from './stunts.js';
 
 javascriptGenerator.addReservedWords('stepGate,__readVars');
@@ -215,6 +216,7 @@ export function createSimulator(state, editor, showStatus, update) {
     accel,
     signal,
     onStep,
+    canAdvance,
   }) {
     const d = Math.abs(distance);
     if (d < 1e-5) {
@@ -256,7 +258,7 @@ export function createSimulator(state, editor, showStatus, update) {
         const now = performance.now();
         const dtReal = Math.min(0.08, (now - lastReal) / 1000);
         lastReal = now;
-        if (paused) {
+        if (paused || (canAdvance && !canAdvance())) {
           timer = setTimeout(step, dtIntervalMs);
           return;
         }
@@ -376,9 +378,9 @@ export function createSimulator(state, editor, showStatus, update) {
     const isEventContinuation = overrideStartBlock != null;
     let nextBlock = overrideStartBlock;
     if (!nextBlock) {
-      const runStack = workspace
-        .getTopBlocks(true)
-        .find((b) => b.type === 'drone_when_run_clicked');
+      const topBlocks = workspace.getTopBlocks(true);
+      const runStack = topBlocks.find((b) => b.type === 'drone_when_simulate_clicked') ??
+        topBlocks.find((b) => b.type === 'drone_when_run_clicked');
       if (!runStack) {
         const hasKeyStacks = workspace
           .getTopBlocks(true)
@@ -400,6 +402,17 @@ export function createSimulator(state, editor, showStatus, update) {
       if (!nextBlock) {
         showStatus(t('status.noRunnableBlocks'), 'info');
         return;
+      }
+      // 仿真模式完全由当前积木程序决定：若程序不含巡线相关积木，自动恢复为默认 AprilTag 模式，避免残留巡线黑线导致冲突
+      const stackBlocks = runStack.getDescendants(false);
+      const usesLineMode = stackBlocks.some(
+        (b) =>
+          b.type === 'drone_line_following_flight' ||
+          b.type === 'drone_set_line_following_lab_threshold' ||
+          (b.type === 'drone_switch_open_mv_mode' && b.getFieldValue?.('MODE') === '03'),
+      );
+      if (!usesLineMode && state.vision?.simCameraMode === 'line') {
+        state.updateVision?.({ simCameraMode: 'tag' });
       }
     }
 
@@ -515,6 +528,65 @@ export function createSimulator(state, editor, showStatus, update) {
       const isZh = locale.value === 'zh-CN';
 
       switch (blockId) {
+        case 'switch_open_mv_mode': {
+          if (params.MODE === '06') throw new Error(t('vision.invalidMode'));
+          state.updateVision?.({ simCameraMode: params.MODE === '03' ? 'line' : 'tag' });
+          updateSimData({});
+          break;
+        }
+        case 'set_line_following_lab_threshold': {
+          const simLineLab = lineLabFromBlock(params);
+          if (!validLineLab(simLineLab)) throw new Error(t('vision.invalidLineLab'));
+          state.updateVision?.({ simLineLab });
+          updateSimData({});
+          break;
+        }
+        case 'line_following_flight': {
+          if (!airborne) throw new Error(t('vision.simLineTakeoffRequired'));
+          const yawRad = yaw * Math.PI / 180;
+          const directionY = {
+            '01': Math.cos(yawRad),   // forward
+            '02': -Math.cos(yawRad),  // backward
+            '03': Math.sin(yawRad),   // left
+            '04': -Math.sin(yawRad),  // right
+          }[params.DIRECTION ?? '01'];
+          if (!Number.isFinite(directionY) || Math.abs(directionY) < Math.SQRT1_2) {
+            throw new Error(t('vision.simLineDirectionMismatch'));
+          }
+          const endY = directionY > 0 ? simLineTrack.endY : simLineTrack.startY;
+          if ((endY - y) * directionY <= 0) {
+            showStatus(t('vision.simLineEnd'), 'info');
+            break;
+          }
+
+          state.updateVision?.({ simCameraMode: 'line' });
+          const startX = x;
+          const startY = y;
+          await runLinearProfile({
+            distance: Math.hypot(startX, endY - startY),
+            maxSpeed: flyspeedCm / 100,
+            accel: FW.MAX_AUTO_ACC_XY_CM / 100,
+            signal: run.signal,
+            canAdvance: () => {
+              const detected = readSimVision(state.vision, state.sensorData).simLineDetected === 1;
+              const command = detected ? t('vision.simLineFollowing') : t('vision.simLineWaiting');
+              if (activeCommand !== command) {
+                activeCommand = command;
+                showStatus(command, 'info');
+                updateSimData({ simSpeed: 0, simPitch: 0, simRoll: 0 });
+                update();
+              }
+              return detected;
+            },
+            onStep: (fraction, speed) => {
+              x = startX * (1 - fraction);
+              y = startY + (endY - startY) * fraction;
+              updateSimData({ opticalFlowX: x, opticalFlowY: y, simSpeed: speed });
+            },
+          });
+          showStatus(t('vision.simLineEnd'), 'info');
+          break;
+        }
         case 'unlock_drone': {
           activeCommand = isZh ? '解锁怠速' : 'Armed Idle';
           showStatus(isZh ? '[1:1模拟] 电机解锁怠速中…' : '[1:1 Sim] Motors armed idle…', 'info');
@@ -934,9 +1006,10 @@ export function createSimulator(state, editor, showStatus, update) {
         }
         case 'wait': {
           const sec = Math.max(0, Number(params.DURATION) || 0);
-          activeCommand = isZh ? `悬停 ${sec}s` : `Hover ${sec}s`;
+          const action = airborne ? (isZh ? '悬停' : 'Hover') : (isZh ? '等待' : 'Wait');
+          activeCommand = `${action} ${sec}s`;
           showStatus(
-            isZh ? `[1:1模拟] 悬停等待 ${sec} 秒` : `[1:1 Sim] Hovering ${sec}s`,
+            isZh ? `[1:1模拟] ${action} ${sec} 秒` : `[1:1 Sim] ${action} ${sec}s`,
             'info',
           );
           updateSimData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
@@ -964,7 +1037,6 @@ export function createSimulator(state, editor, showStatus, update) {
           const r = Math.max(0, Math.min(255, Number(params.R) || 0));
           const g = Math.max(0, Math.min(255, Number(params.G) || 0));
           const b = Math.max(0, Math.min(255, Number(params.B) || 0));
-          activeCommand = `RGB(${r},${g},${b})`;
           updateSimData({ ledR: r, ledG: g, ledB: b });
           showStatus(
             isZh
@@ -997,6 +1069,18 @@ export function createSimulator(state, editor, showStatus, update) {
           });
           alt = targetM;
           updateSimData({ laserHeight: alt, pressureAltitude: alt, simSpeed: 0 });
+          break;
+        }
+        case 'take_photo_save_c_drive': {
+          activeCommand = isZh ? 'OpenMV 拍照' : 'OpenMV Photo';
+          showStatus(
+            isZh
+              ? '[1:1模拟] OpenMV 下视拍照（实机蓝牙连接后将回传 JPEG 并自动保存）'
+              : '[1:1 Sim] OpenMV photo capture (connect real drone to receive JPEG)',
+            'info',
+          );
+          update();
+          await sleepSimSeconds(0.5, run.signal);
           break;
         }
         default: {
@@ -1043,7 +1127,10 @@ export function createSimulator(state, editor, showStatus, update) {
         'isKeyPressed',
         `return (async () => { const __readVars = ${varReader}; ${code}\nawait stepGate(null, __readVars(), true); })();`,
       );
-      await asyncFunc(executeSimCommand, stepGate, state.sensorData, checkLoop, waitForKey, isKeyPressed);
+      const simulationSensors = Object.create(state.sensorData, {
+        qrCodeId: { get: () => readSimVision(state.vision, state.sensorData).qrCodeId },
+      });
+      await asyncFunc(executeSimCommand, stepGate, simulationSensors, checkLoop, waitForKey, isKeyPressed);
       syncSimState();
       if (simulating && !run.signal.aborted && !isEventContinuation) {
         const distFromHome = Math.hypot(x, y);

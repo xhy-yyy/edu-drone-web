@@ -205,6 +205,36 @@ try {
   assert.ok(await evaluate('eduTest.host.getBoundingClientRect().width > 500'));
   console.log('PASS Flutter Web mounted Blockly in Chrome');
 
+  await invoke('template', 'vision_line_lab');
+  await check('eduTest.lastState().vision.simCameraMode === "line"', 'line-following template loaded');
+  const blackLinePreset = await evaluate('eduTest.lastState().vision.simLineLab');
+  assert.deepEqual(blackLinePreset, [0, 35, -20, 20, -20, 20]);
+  await invoke('simTimeScale', '4');
+  const readLatest = 'eduTest.events.findLast(event => event.readings?.viewY != null)';
+  await invoke('simulate');
+  await check(`(() => {
+    const { readings } = ${readLatest};
+    return readings.viewAlt >= 0.99 && readings.viewY > 0.25 && readings.simLineDetected === 1;
+  })()`, 'template took off and began following the line');
+  await invoke('setSimLineLab', JSON.stringify([5, 12, -20, 20, -20, 20]));
+  await check(`(() => {
+    const { readings, simCommand } = ${readLatest};
+    return readings.viewAlt >= 0.99 && readings.simSpeed === 0 && readings.simLineDetected === 0
+      && /Line lost|丢失线路/.test(simCommand);
+  })()`, 'missing the line stops forward flight without descending');
+  const hoverY = await evaluate(`(${readLatest}).readings.viewY`);
+  await sleep(400);
+  assert.ok(Math.abs(await evaluate(`(${readLatest}).readings.viewY`) - hoverY) < 0.03);
+  await invoke('setSimLineLab', JSON.stringify(blackLinePreset));
+  await check(`(${readLatest}).readings.viewY > ${hoverY + 0.2}`, 'line recovery resumes forward flight');
+  await check(`!eduTest.lastState().simulating && (() => {
+    const { readings } = ${readLatest};
+    return readings.viewAlt === 0 && readings.viewY >= 2.49;
+  })()`, 'template reached the end of the line and landed');
+  assert.deepEqual(await evaluate('eduTest.frames'), []);
+  await invoke('simTimeScale', '1');
+  console.log('PASS the Web line-following template takes off, hovers on line loss, resumes and lands');
+
   const fixture = {
     blocks: {
       languageVersion: 0,

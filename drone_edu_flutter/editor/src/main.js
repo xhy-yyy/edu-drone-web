@@ -5,6 +5,7 @@ import { createSimulator } from './simulator.js';
 import { createProjectStore } from './projects.js';
 import { download as browserDownload, pickFile as browserPickFile } from './download.js';
 import { locale, t } from './locale.js';
+import { lineLabDefaults, maxVisionDemoTagId, readSimVision, validLineLab, visionDemoTagId } from './vision.js';
 import {
   feedKeyToActiveKeyPicker,
   isCustomDialogOpen,
@@ -22,6 +23,9 @@ function mount(container, onEvent, platform = {}) {
   let active = true;
   let pendingUpdate = false;
   let pendingTelemetry = false;
+  const readings = () => state.isSimulating.value
+    ? { ...state.sensorData, ...readSimVision(state.vision, state.sensorData) }
+    : state.sensorData;
   const emit = (event, data) => {
     if (active) onEvent(JSON.stringify({ event, ...data }));
   };
@@ -32,7 +36,7 @@ function mount(container, onEvent, platform = {}) {
       pendingTelemetry = false;
       if (!active) return;
       emit('telemetry', {
-        readings: state.sensorData,
+        readings: readings(),
         simCommand: simulator.isSimulating()
           ? simulator.getActiveCommand()
           : state.executionStatus.currentCommand,
@@ -50,11 +54,12 @@ function mount(container, onEvent, platform = {}) {
       const ws = editor.blocklyWorkspace.value;
       const blocks = ws?.getAllBlocks(false) ?? [];
       const visibleBlocks = blocks.filter(b => !b.isShadow?.());
+      const sensorReadings = readings();
       const sensors = [...new Set(blocks.map(block => block.type))].flatMap(type => {
         const definition = editor.sensorBlockDefinitions.find(item => `drone_${item.id}` === type);
         if (!definition) return [];
         const key = definition.id.slice('sensor_'.length).replace(/_([a-z])/g, (part, letter) => letter.toUpperCase());
-        return [{ key, name: t(definition.nameKey), value: state.sensorData[key] ?? 0 }];
+        return [{ key, name: t(definition.nameKey), value: sensorReadings[key] ?? 0 }];
       });
       const activeKeys = [
         ...new Set(
@@ -86,8 +91,9 @@ function mount(container, onEvent, platform = {}) {
         activeKeys,
         waitingKey: keyEvents.getWaitingKey(),
         variables: state.variables,
-        readings: state.sensorData,
+        readings: sensorReadings,
         sensors,
+        vision: state.vision,
         ...projects.snapshot(),
         ...bluetooth.snapshot(),
       });
@@ -173,7 +179,7 @@ function mount(container, onEvent, platform = {}) {
     sensorData: {
       voltage: 0, pressureAltitude: 0, opticalFlowX: 0, opticalFlowY: 0, laserHeight: 0,
       obstacleLaser: 0, accelX: 0, accelY: 0, accelZ: 0, gyroX: 0, gyroY: 0, gyroZ: 0,
-      qrCodeId: 0, offsetX: 0, offsetY: 0,
+      qrCodeId: -1, offsetX: 0, offsetY: 0,
       viewX: 0, viewY: 0, viewAlt: 0, viewYaw: 0,
       simPitch: 0, simRoll: 0, simSpeed: 0, ledR: 14, ledG: 165, ledB: 233,
     },
@@ -181,6 +187,18 @@ function mount(container, onEvent, platform = {}) {
     flightStatus: { isArmed: false, isFlying: false, isLanding: false, lastVoltageCheck: 0, lowVoltageWarned: false },
     sensorPromiseResolver: { value: null },
     variables: [],
+    vision: {
+      telemetry: 'waiting', tagId: null, frontValue: null, groundReported: false, demoTagId: -1,
+      downMode: null, frontMode: null, modeSwitching: false, modeError: null,
+      lineLab: null, simLineLab: lineLabDefaults, simCameraMode: 'tag',
+      photoStatus: 'idle', photoStage: 'idle', photoFragments: 0, photoBytes: 0,
+      photoRetries: 0, photoDurationMs: null, photoError: null,
+    },
+    updateVision(values) {
+      if (!Object.entries(values).some(([key, value]) => state.vision[key] !== value)) return;
+      Object.assign(state.vision, values);
+      update();
+    },
     setIsExecuting(value) {
       state.isExecuting.value = value;
       update();
@@ -512,6 +530,7 @@ function mount(container, onEvent, platform = {}) {
         simulator.stopSimulation(true);
       }
       editor.clearProgram();
+      state.updateVision({ simCameraMode: 'tag' });
       editor.scheduleAutoSave();
       projects.syncActiveWorkspace();
       update();
@@ -530,6 +549,13 @@ function mount(container, onEvent, platform = {}) {
     template(id) {
       simulator.stopSimulation(true);
       editor.loadTemplate(id);
+      if (id === 'vision_tag') {
+        state.updateVision({ demoTagId: visionDemoTagId, simCameraMode: 'tag' });
+      } else if (id === 'vision_line_lab') {
+        state.updateVision({ simCameraMode: 'line', simLineLab: lineLabDefaults });
+      } else {
+        state.updateVision({ simCameraMode: 'tag' });
+      }
       editor.scheduleAutoSave();
       projects.syncActiveWorkspace();
       update();
@@ -539,7 +565,33 @@ function mount(container, onEvent, platform = {}) {
       emit('codePreview', { code });
     },
     preflightCheck() {
+      if (state.vision.photoStatus === 'receiving') return showStatus(t('vision.photoBusy'), 'warning');
+      if (state.vision.modeSwitching) return showStatus(t('vision.modeBusy'), 'warning');
       runPreflightCheck();
+    },
+    setGroundCameraMode: execution.setGroundCameraMode,
+    setGroundLineLab: value => execution.setGroundLineLab(JSON.parse(value)),
+    setSimLineLab(value) {
+      const simLineLab = JSON.parse(value);
+      if (!validLineLab(simLineLab)) throw new Error(t('vision.invalidLineLab'));
+      state.updateVision({ simLineLab });
+      emitTelemetry();
+    },
+    setSimCameraMode(simCameraMode) {
+      if (simulator.isSimulating()) return;
+      if (simCameraMode !== 'line' && simCameraMode !== 'tag') return;
+      state.updateVision({ simCameraMode });
+      emitTelemetry();
+    },
+    capturePhoto: () => execution.capturePhoto(),
+    cancelPhoto: () => execution.cancelPhoto(),
+    savePhoto: execution.saveLastPhoto,
+    setVisionDemoTag(value) {
+      if (!/^(?:-1|\d{1,3})$/.test(value)) return;
+      const demoTagId = Number(value);
+      if (demoTagId > maxVisionDemoTagId) return;
+      state.updateVision({ demoTagId });
+      emitTelemetry();
     },
     simulate: simulator.simulateProgram,
     pause() {

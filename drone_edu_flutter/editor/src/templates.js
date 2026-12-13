@@ -1,5 +1,7 @@
 // Built-in classroom & mission demo templates (Blockly 12 serialization JSON)
 
+import { lineLabDefaults, lineLabKeys, visionDemoTagId } from './vision.js';
+
 const num = (value) => ({
   shadow: { type: 'math_number', fields: { NUM: value } },
 });
@@ -53,6 +55,11 @@ const land = (speed = 30) =>
 
 const waitSec = (duration = 1) =>
   blk('drone_wait', { inputs: { DURATION: num(duration) } });
+
+const lineLab = () =>
+  blk('drone_set_line_following_lab_threshold', {
+    inputs: Object.fromEntries(lineLabKeys.map((key, index) => [key, num(lineLabDefaults[index])])),
+  });
 
 const fly = (direction, distance) =>
   blk('drone_fly_direction', {
@@ -594,6 +601,54 @@ export const TEMPLATE_WORKSPACES = {
             },
           },
         }),
+      ),
+    ]),
+  },
+
+  vision_tag: {
+    zh: 'AprilTag 识别点灯',
+    en: 'AprilTag Light Demo',
+    state: workspaceState([
+      stack(
+        60,
+        40,
+        blk('drone_when_run_clicked'),
+        takeOff(100),
+        repeat(
+          60,
+          blk('controls_if', {
+            extraState: { hasElse: true },
+            inputs: {
+              IF0: { block: blk('logic_compare', {
+                fields: { OP: 'EQ' },
+                inputs: { A: { block: blk('drone_sensor_qr_code_id') }, B: num(visionDemoTagId) },
+              }) },
+              DO0: { block: rgb(0, 255, 0) },
+              ELSE: { block: rgb(14, 165, 233) },
+            },
+          }),
+          waitSec(0.5),
+        ),
+        land(30),
+      ),
+    ]),
+  },
+
+  vision_line_lab: {
+    zh: '巡线 LAB 空中识线',
+    en: 'Airborne Line Detection with LAB',
+    state: workspaceState([
+      stack(
+        60,
+        40,
+        blk('drone_when_simulate_clicked'),
+        blk('drone_switch_open_mv_mode', { fields: { MODE: '03' } }),
+        lineLab(),
+        takeOff(100),
+        waitSec(2),
+        blk('drone_line_following_flight', { fields: { DIRECTION: '01' } }),
+        waitSec(2),
+        land(30),
       ),
     ]),
   },

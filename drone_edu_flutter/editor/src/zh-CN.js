@@ -87,6 +87,34 @@ export default {
   },
 
   // Console logs
+  vision: {
+    cameraLocked: '请先验证设备连接密码，再切换相机模式。',
+    invalidMode: '当前相机模式不可用。',
+    modeGroundRequired: '请保持电机未解锁状态后再切换相机模式。',
+    modeBusy: '正在切换相机模式，请稍候。',
+    modeTimeout: '飞控未确认相机模式切换。',
+    lineLabTimeout: '飞控未确认巡线 LAB 阈值。',
+    invalidLineLab: '请核对 LAB 范围：L 为 0–100，A 和 B 为 −128–127，每组最小值须小于或等于最大值。',
+    simProgramOnly: '请从「3D 模拟试飞」启动这段程序。',
+    simLineTakeoffRequired: '请先在仿真中起飞，再开始循线。',
+    simLineDirectionMismatch: '所选方向与仿真线路方向不一致。',
+    simLineFollowing: '已识别线路，沿线飞行',
+    simLineWaiting: '丢失线路，悬停等待识别',
+    simLineEnd: '已到达仿真线路终点',
+    groundRequired: '请保持电机未解锁（未飞行）状态后再拍照，避免阻塞飞行控制。',
+    deviceLocked: '请先验证设备连接密码，再拍照。',
+    photoBusy: '照片正在传输，请等待完成。',
+    photoCancelled: '已取消本次拍照传输。',
+    photoNoResponse: '拍照超时，未收到飞控的拍照确认（0x2C）。',
+    photoNoImage: '拍照超时，飞控已确认拍照请求，但未收到 OpenMV 回传照片（请确认 OpenMV 已连接下视串口且运行 main.py）。',
+    photoStalled: '照片传输中断，已收到 {count} 片（自动重传仍未恢复）。',
+    photoAckFailed: '无法通过蓝牙确认照片分片。',
+    photoFailed: '飞控等待 8 秒未收到下视 OpenMV 照片。请检查 OpenMV 串口连线及 main.py（JPEG 需 ≤ 10 KB）。',
+    photoIncomplete: '收到的 JPEG 数据不完整或校验异常。',
+    photoUnavailable: '这张照片已不可用。',
+    photoSaved: '照片已保存',
+    disconnected: '蓝牙已断开，照片传输已结束。',
+  },
   logs: {
     workspaceBlocksChanged: '工作区块数量变化',
     sensorDataChanged: '传感器数据变化，更新显示',
@@ -194,6 +222,7 @@ export default {
 
     // Block names - Events
     whenRunClicked: '当▶️被点击时',
+    whenSimulateClicked: '当 3D 模拟试飞开始时',
     whenKeyPressed: '当按下',
     whenClicked: '当此模块组被点击时',
     waitUntilKey: '等待按下',
@@ -214,7 +243,7 @@ export default {
     sensorGyroZ: '陀螺仪 Z',
     sensorOffsetX: 'X偏移',
     sensorOffsetY: 'Y偏移',
-    sensorQrCodeId: '二维码ID',
+    sensorQrCodeId: 'AprilTag 标签 ID',
 
     // Input labels
     height: '高度 (cm)',
@@ -273,7 +302,7 @@ export default {
     rightArrow: '→ 右箭头',
 
     // Additional block names
-    takePhotoSaveCDrive: '拍照保存到C盘',
+    takePhotoSaveCDrive: 'OpenMV 拍照并回传保存',
     fixedPointCurrentTagHeight: '定点当前标签高度',
     lineFollowingFlight: '循线飞行',
     stopLineFollowing: '巡线停止',
