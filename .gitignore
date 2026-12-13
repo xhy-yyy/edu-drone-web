@@ -20,7 +20,7 @@ npm-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Keil MDK (STM32 firmware) build outputs (keep Objects/*.sct)
+# Keil MDK (STM32 firmware) build outputs (keep Objects/*.sct and release hex in 06_飞控固件合集)
 *.o
 *.d
 *.crf
@@ -29,6 +29,7 @@ pnpm-debug.log*
 *.lnp
 *.htm
 *.hex
+!06_飞控固件合集/*.hex
 *.iex
 *.map
 *.lst

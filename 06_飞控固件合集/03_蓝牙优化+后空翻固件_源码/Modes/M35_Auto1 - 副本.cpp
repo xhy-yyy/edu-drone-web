@@ -1,0 +1,2013 @@
+#include "Modes.hpp"
+#include "M35_Auto1.hpp"
+#include "vector3.hpp"
+#include "Sensors.hpp"
+#include "MeasurementSystem.hpp"
+#include "AC_Math.hpp"
+#include "Receiver.hpp"
+#include "Parameters.hpp"
+#include "Commulink.hpp"
+#include "ControlSystem.hpp"
+#include "NavCmdProcess.hpp"
+#include "block_ctrl_dev.hpp"
+#include "condition_and_event.hpp"
+#include "event_groups.h"
+#include "polygon.hpp"
+
+extern Process_Task_Ctrl_t Block_Task_Ctrl;
+extern float debug_test[30];
+extern EventGroupHandle_t polygonEvents;
+extern PolygonMode polygonmode;
+extern OPEMMVMODE openmvmode;
+
+M35_Auto1::M35_Auto1():Mode_Base( "Auto1", 35 )
+{
+	
+}
+
+ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
+{
+	double freq = 50;
+	//setLedMode(LEDMode_Flying1);
+	Altitude_Control_Enable();
+	Position_Control_Enable();
+	uint16_t exit_mode_counter_rs = 0;
+	uint16_t exit_mode_counter = 0;
+	uint16_t exit_mode_Gcounter = 0;
+	uint32_t RollOverProtectCounter = 0;
+	
+	//读取模式配置
+	ModeFuncCfg MFunc_cfg;
+	ReadParamGroup( "MFunc", (uint64_t*)&MFunc_cfg, 0 );
+	
+	//任务模式
+	bool RTLMode = false;
+	#define change_MissionMode(x) {MissionMode=x; mode_switched = true;}
+	bool MissionMode = true;
+	bool mode_switched = true;
+	uint8_t ModeButtonZone = 255;
+	uint8_t MissionButtonZone = 255;
+	uint8_t RTLButtonZone = 255;
+	bool last_SfRTL = false;
+	bool RTLMode_lock = false;
+	bool MissionMode_lock = false;
+	double maxHeight = 300;
+	bool isLaserHeightAbnormal = false;
+//	BatteryInfo batInf;
+//	getCurrentBatteryInfo(&batInf);
+//	if( batInf.totalVoltRaw<3.8 ){
+//		sendLedSignal(LEDSignal_Err1);
+//		return MR_Err;
+//	}	
+	
+	//当前执行任务的序号
+	uint16_t mission_ind = 0;
+	//任务状态机
+	NavCmdInf navInf;
+	init_NavCmdInf(&navInf);
+	
+	ModeMsg msg;
+	ModeMsg temp_msg;
+	ModeMsg sdi_msg;
+	ModeMsg studio_msg;
+	bool rclaning_flag = false;
+	
+	msg.cmd = 0;
+	temp_msg.cmd = 0;
+	sdi_msg.cmd = 0;
+	studio_msg.cmd = 0;
+	
+	bool inAir = false;
+	while(1)
+	{
+		os_delay(0.02);
+		
+		bool inFlight;
+		get_is_inFlight(&inFlight);
+		if(inAir){
+			//降落后自动加锁
+			if( inFlight==false )
+			{
+				Attitude_Control_Disable();
+				xEventGroupClearBits(polygonEvents, (1<<0));
+				car_stop_all();
+				return MR_OK;
+			}
+	  }
+		inAir = inFlight;
+		
+		if( get_CrashedState() )
+		{	//侧翻加锁
+			Attitude_Control_Disable();
+			xEventGroupClearBits(polygonEvents, (1<<0));
+			car_stop_all();
+			return MR_Err;
+		}
+		
+		if( is_MSafeCtrl() )
+		{	//当前处于安全模式控制
+			/*判断退出模式*/
+				bool inFlight;
+				get_is_inFlight(&inFlight);
+				if( inFlight==false )
+				{
+					Attitude_Control_Disable();
+					xEventGroupClearBits(polygonEvents, (1<<0));
+					car_stop_all();
+					return MR_OK;
+				}
+				
+				setLedManualCtrl(100,0,0,false,0);
+				Position_Sensor laser_sensor;
+				GetPositionSensor( 15, &laser_sensor );
+				if((laser_sensor.data.available) && (laser_sensor.data.position.z<10)){
+					Attitude_Control_Disable();
+					xEventGroupClearBits(polygonEvents, (1<<0));
+					car_stop_all();
+					return MR_OK;
+				}							
+			/*判断退出模式*/
+		}
+		
+		//获取接收机
+		Receiver rc;
+		getReceiver( &rc, 0, 0.02 );
+		
+		//获取消息
+	  bool msg_available;
+		msg_available = ModeReceiveMsg( &msg, 0 );
+		if(msg_available == true) {
+			if(msg.cmd_type == 1) {
+				memcpy((uint8_t *)&sdi_msg, (uint8_t *)&msg, sizeof(ModeMsg));
+			} else if(msg.cmd_type == 2) {
+				memcpy((uint8_t *)&temp_msg, (uint8_t *)&msg, sizeof(ModeMsg));
+			} else if(msg.cmd_type == 3) {
+				memcpy((uint8_t *)&studio_msg, (uint8_t *)&msg, sizeof(ModeMsg));
+			}
+		}
+		
+		// 大角度侧翻加锁
+		Quaternion quat1;
+		get_history_AirframeQuatY(&quat1, 0.1);
+		double rollV = quat1.getRoll();
+		double pitchV = quat1.getPitch();
+		if(fabs(rollV) > degree2rad(60.0) || fabs(pitchV) > degree2rad(60.0)){
+			Attitude_Control_Disable();
+			xEventGroupClearBits(polygonEvents, (1<<0));
+			car_stop_all();
+			return MR_Err;
+		}
+		
+		bool msg_handled = false;
+		
+		if( rc.available ) {
+			static uint8_t count = 0;
+			if(rc.data[5] > 90.0f && rclaning_flag == false) {	//降落
+				count ++;
+				if(count >= 50) {
+					count = 0;
+					rclaning_flag = true;
+					change_MissionMode(1);
+				}
+			} else {
+				count = 0;
+			}
+		}
+		
+		if(rclaning_flag == true) {	
+			Attitude_Control_set_YawLock();
+			Position_Control_set_XYLock();
+			Position_Control_set_TargetVelocityZ(-80);
+			
+			Position_Sensor laser_sensor;
+			GetPositionSensor( 15, &laser_sensor );
+			if((laser_sensor.data.available) && (laser_sensor.data.position.z<10)){
+				Attitude_Control_Disable();
+				xEventGroupClearBits(polygonEvents, (1<<0));
+				car_stop_all();
+				return MR_Err;
+			}
+			continue;
+		}
+		
+		if( rc.available)
+		{	//接收机可用更新模式按钮状态
+			uint8_t new_ModeButtonZone;
+			if( rc.available_channels >= 5 )
+				new_ModeButtonZone = get_RcButtonZone( rc.data[4], ModeButtonZone );
+			else
+				new_ModeButtonZone = 255;
+			if( new_ModeButtonZone<=5 && ModeButtonZone<=5 && new_ModeButtonZone!=ModeButtonZone )
+			{	//模式按钮改变重置锁定状态
+				MissionMode_lock = RTLMode_lock = false;
+				last_SfRTL = false;						
+			}
+			ModeButtonZone = new_ModeButtonZone;
+		}
+		else
+		{	//接收机不可用重置遥控状态
+			ModeButtonZone = MissionButtonZone = RTLButtonZone = 255;
+		}
+	
+		bool req_MissionMode = MissionMode;
+		bool req_RTLMode = RTLMode;
+		if( get_Position_MSStatus()==MS_Ready )		//判断位置控制是否可用
+		{
+			if( rc.available )
+			{	//有定位且接收机可用
+				//使用遥控器更新飞行模式
+				bool sticks_in_neutral = 
+					in_symmetry_range_mid( rc.data[0] , 50 , MFunc_cfg.NeutralZone[0] ) &&
+					in_symmetry_range_mid( rc.data[1] , 50 , MFunc_cfg.NeutralZone[0] ) &&
+					in_symmetry_range_mid( rc.data[2] , 50 , MFunc_cfg.NeutralZone[0] ) &&
+					in_symmetry_range_mid( rc.data[3] , 50 , MFunc_cfg.NeutralZone[0] );
+				if( !sticks_in_neutral )
+				{	//摇杆没回中不允许自动操作
+					req_MissionMode = req_RTLMode = false;
+					MissionMode_lock = RTLMode_lock = false;
+					MissionButtonZone = RTLButtonZone = 255;
+					last_SfRTL = false;
+				}
+				else
+				{	//摇杆回中可执行自动操作	
+					
+					if(polygonmode.mode != 1) {
+					/*判断执行任务*/
+						if( MFunc_cfg.MissionBt[0]>=2 && MFunc_cfg.MissionBt[0]<=4 )
+						{	//按钮按下执行任务
+							if( rc.available_channels >= MFunc_cfg.MissionBt[0]+4 )
+							{			
+								//获取按钮状态
+								double btn_value = rc.data[MFunc_cfg.MissionBt[0]-1+4];
+								uint8_t new_MissionButtonZone = get_RcButtonZone( btn_value, MissionButtonZone );		
+								if( MissionMode_lock == false )
+								{	//没锁定模式时才可进行模式切换
+									if( new_MissionButtonZone>=4 )
+										req_MissionMode = true;	
+									else
+										req_MissionMode = false;
+								}
+								if( MissionButtonZone<=5 && new_MissionButtonZone!=MissionButtonZone )
+								{	//按钮状态发生变化
+									MissionMode_lock = false;								
+								}
+								MissionButtonZone = new_MissionButtonZone;
+							}
+						}
+						else if( MFunc_cfg.MissionBt[0]>=12 && MFunc_cfg.MissionBt[0]<=14 )
+						{	//按钮变化执行任务
+							if( rc.available_channels >= MFunc_cfg.MissionBt[0]-10+4 )
+							{
+								//获取按钮状态
+								double btn_value = rc.data[MFunc_cfg.MissionBt[0]-11+4];
+								uint8_t new_MissionButtonZone = get_RcButtonZone( btn_value, MissionButtonZone );
+								if( MissionButtonZone<=5 && new_MissionButtonZone!=MissionButtonZone )
+								{	//按钮状态发生变化
+									MissionMode_lock = false;									
+									req_MissionMode = !req_MissionMode;
+								}
+								MissionButtonZone = new_MissionButtonZone;
+							}
+						}
+						
+						if( msg_available && msg.cmd==176 )
+						{	//do set mode
+							if( (int)msg.params[0] & MAV_MODE_FLAG_CUSTOM_MODE_ENABLED )
+							{	//mavlink定义模式
+								uint32_t main_mode = msg.params[1];
+								uint32_t sub_mode = msg.params[2];
+								if( (main_mode==PX4_CUSTOM_MAIN_MODE_AUTO || main_mode==0) && sub_mode==PX4_CUSTOM_SUB_MODE_AUTO_MISSION )
+								{	//指令进入任务模式
+									req_MissionMode = true;
+									//锁定模式防止按钮状态不在当前模式造成马上退出
+									MissionMode_lock = true;
+									msg_handled = 1;
+								}
+							}
+						}
+					
+						//模式按钮切换任务模式
+						if( MissionMode_lock == false )
+						{	//没锁定模式时才可进行模式切换
+							if( ModeButtonZone==0 && MFunc_cfg.Bt1AFunc1[0]==22 )
+								req_MissionMode = true;
+							else if( ModeButtonZone==1 && MFunc_cfg.Bt1AFunc2[0]==22 )
+								req_MissionMode = true;
+							else if( ModeButtonZone==2 && MFunc_cfg.Bt1AFunc3[0]==22 )
+								req_MissionMode = true;
+							else if( ModeButtonZone==3 && MFunc_cfg.Bt1AFunc4[0]==22 )
+								req_MissionMode = true;
+							else if( ModeButtonZone==4 && MFunc_cfg.Bt1AFunc5[0]==22 )
+								req_MissionMode = true;
+							else if( ModeButtonZone==5 && MFunc_cfg.Bt1AFunc6[0]==22 )
+								req_MissionMode = true;
+						}
+					/*判断执行任务*/
+					
+					/*判断返航*/
+						//失控恢复后继续返航（打杆后退出）
+						if( last_SfRTL )
+							req_RTLMode = true;
+						else if( MFunc_cfg.RTLBt[0]>=2 && MFunc_cfg.RTLBt[0]<=4 )
+						{	//按钮按下返航
+							if( rc.available_channels >= MFunc_cfg.RTLBt[0]+4 )
+							{
+								//获取按钮状态
+								double btn_value = rc.data[MFunc_cfg.RTLBt[0]-1+4];
+								uint8_t new_RTLButtonZone = get_RcButtonZone( btn_value, RTLButtonZone );		
+								if( RTLMode_lock == false )
+								{	//没锁定模式时才可进行模式切换
+									if( new_RTLButtonZone>=4 )
+										req_RTLMode = true;	
+									else
+										req_RTLMode = false;
+								}
+								if( RTLButtonZone<=5 && new_RTLButtonZone!=RTLButtonZone )
+								{	//按钮状态发生变化
+									RTLMode_lock = false;								
+								}
+								RTLButtonZone = new_RTLButtonZone;
+							}
+						}
+						else if( MFunc_cfg.RTLBt[0]>=12 && MFunc_cfg.RTLBt[0]<=14 )
+						{	//按钮变化返航
+							if( rc.available_channels >= MFunc_cfg.RTLBt[0]-10+4 )
+							{
+								//获取按钮状态
+								double btn_value = rc.data[MFunc_cfg.RTLBt[0]-11+4];
+								uint8_t new_RTLButtonZone = get_RcButtonZone( btn_value, RTLButtonZone );	
+								if( RTLButtonZone<=5 && new_RTLButtonZone!=RTLButtonZone )
+								{	//按钮状态发生变化
+									RTLMode_lock = false;									
+									req_RTLMode = !RTLMode;
+								}
+								RTLButtonZone = new_RTLButtonZone;
+							}
+						}
+						
+						if( msg_available && msg.cmd==176 )
+						{	//do set mode
+							if( (int)msg.params[0] & MAV_MODE_FLAG_CUSTOM_MODE_ENABLED )
+							{	//mavlink定义模式
+								uint32_t main_mode = msg.params[1];
+								uint32_t sub_mode = msg.params[2];
+								if( (main_mode==PX4_CUSTOM_MAIN_MODE_AUTO || main_mode==0) && sub_mode==PX4_CUSTOM_SUB_MODE_AUTO_RTL )
+								{	//指令进入任务模式
+									req_RTLMode = true;
+									//锁定模式防止按钮状态不在当前模式造成马上退出
+									RTLMode_lock = true;
+									msg_handled = 1;
+								}
+							}
+						}
+						
+						//模式按钮切换返航模式
+						if( RTLMode_lock == false )
+						{	//没锁定模式时才可进行模式切换
+							if( ModeButtonZone==0 && MFunc_cfg.Bt1AFunc1[0]==23 )
+								req_RTLMode = true;
+							else if( ModeButtonZone==1 && MFunc_cfg.Bt1AFunc2[0]==23 )
+								req_RTLMode = true;
+							else if( ModeButtonZone==2 && MFunc_cfg.Bt1AFunc3[0]==23 )
+								req_RTLMode = true;
+							else if( ModeButtonZone==3 && MFunc_cfg.Bt1AFunc4[0]==23 )
+								req_RTLMode = true;
+							else if( ModeButtonZone==4 && MFunc_cfg.Bt1AFunc5[0]==23 )
+								req_RTLMode = true;
+							else if( ModeButtonZone==5 && MFunc_cfg.Bt1AFunc6[0]==23 )
+								req_RTLMode = true;
+						}
+					/*判断返航*/
+					}
+				}
+			}
+		}
+		else
+		{	
+			//无定位重置模式状态
+			MissionMode_lock = RTLMode_lock = false;
+			MissionButtonZone = RTLButtonZone = 255;
+		}
+		
+		
+		if( req_RTLMode )
+		{	//进入返航模式
+			RTLMode = true;
+			mode_switched = true;
+		}
+		else
+		{
+			RTLMode = false;
+			if( req_MissionMode )
+			{	//进入任务模式
+				if( MissionMode==0 )
+					change_MissionMode(1);
+			}
+			else
+			{	//退出任务模式
+				if( MissionMode!=0 )
+					change_MissionMode(0);
+			}
+		}
+		
+	
+		
+		if( RTLMode )
+		{	//进入安全模式返航
+			enter_MSafe(true);
+			if( rc.available==false )
+				last_SfRTL = true;
+			/*判断退出模式*/
+				bool inFlight;
+				get_is_inFlight(&inFlight);
+				if( inFlight==false )
+				{
+					Attitude_Control_Disable();
+					return MR_OK;
+				}
+			/*判断退出模式*/
+		}
+		else if( MissionMode )
+		{	//任务模式
+			Position_Control_Enable();
+			bool pos_ena;
+			is_Position_Control_Enabled(&pos_ena);
+			if( pos_ena == false )		//判断是否是定点,位置控制是否可用
+			{	//位置控制器无法打开返回手动模式
+				MissionMode = false;
+				goto Manual_Mode;
+			}
+			
+			if( mode_switched )
+			{	//刚切换到任务模式
+				//首先刹车等待
+				
+				if( rc.available )
+				{
+					bool sticks_in_neutral = 
+						in_symmetry_range_mid( rc.data[0] , 50 , 5 ) &&
+						in_symmetry_range_mid( rc.data[1] , 50 , 5 ) &&
+						in_symmetry_range_mid( rc.data[2] , 50 , 5 ) &&
+						in_symmetry_range_mid( rc.data[3] , 50 , 5 );
+					if( !sticks_in_neutral )
+					{	//摇杆不在中间返回手动模式
+						init_NavCmdInf(&navInf);
+						MissionMode = false;
+						goto Manual_Mode;
+					}
+				}
+				
+				Position_Control_set_XYLock();
+				Position_Control_set_ZLock();
+				
+				//等待刹车完成
+				Position_ControlMode alt_mode, pos_mode;
+				get_Altitude_ControlMode(&alt_mode);
+				get_Position_ControlMode(&pos_mode);
+				if( alt_mode==Position_ControlMode_Position && pos_mode==Position_ControlMode_Position )
+				{	//刹车完成
+					++navInf.counter2;
+					//等待1秒再进入任务飞行
+					if( navInf.counter2 >= 1*freq )
+					{	//进入任务飞行模式
+						mode_switched = false;
+					}
+				}
+				else
+					navInf.counter2 = 0;
+			}
+			else
+			{	//任务飞行				
+				if( rc.available )
+				{
+					bool sticks_in_neutral = 
+						in_symmetry_range_mid( rc.data[0] , 50 , 5 ) &&
+						in_symmetry_range_mid( rc.data[1] , 50 , 5 ) &&
+						in_symmetry_range_mid( rc.data[2] , 50 , 5 ) &&
+						in_symmetry_range_mid( rc.data[3] , 50 , 5 );
+					if( !sticks_in_neutral )
+					{	//打杆返回手动模式
+						init_NavCmdInf(&navInf);
+						MissionMode = false;
+						temp_msg.cmd = 0;
+						vTaskResume(Block_Task_Ctrl.task_handle);
+						goto Manual_Mode;
+					}
+				}
+				
+				//上报模式状态
+				setCurrentFlyMode(AFunc_Mission);
+				
+				//根据msg.cmd状态判断当前需要执行什么飞行动作
+				bool resumeTaskFlag = false;
+				
+				Position_Sensor ultrasonic_sensor;
+				if( GetPositionSensor( 14, &ultrasonic_sensor )) {
+					//if(ultrasonic_sensor.data.available){
+						set_distance(ultrasonic_sensor.data.position.z);
+					//}
+				}
+				
+				static double laser_height_should_hold_value = 0;
+				static bool laser_height_should_hold_bool = false;
+				static TIME laser_height_hold_time;
+				Position_Sensor laser_sensor;
+				
+				if(polygonmode.mode == 2) 
+				{
+					static double homeZ = 0;
+					static uint8_t homez_getflag = false;
+					if(studio_msg.cmd == 1)
+					{
+						vector3<double> Position;
+						get_Position_Ctrl(&Position);
+						
+						if(homez_getflag == false)
+							homeZ = Position.z;
+						
+						homez_getflag = true;
+					}
+					else 
+					{
+						homez_getflag = false;
+					}
+					
+					switch(studio_msg.cmd) 
+					{	//电脑控制
+						case 1: {		//无人机起飞
+							Position_Control_set_XYLock();
+							Attitude_Control_set_YawLock();
+							double params[7];
+							params[0] = 0;
+							params[3] = nan("");
+							params[4] = 0;	params[5] = 0;
+							params[6] = studio_msg.params[0];
+							
+//							static bool last_inFlight = false;
+//							static double homeZ = 0;
+//							bool inFlight;
+//							static bool last_inFlight = false;
+//							get_is_inFlight(&inFlight);
+//							if( inFlight != last_inFlight && inFlight == true)
+//							{
+//								homeZ = laser_sensor.data.position.z;
+//								last_inFlight = inFlight;
+//							}
+							
+							bool inFlight;
+							get_is_inFlight(&inFlight);
+							if(inFlight == true)
+							{
+								vector3<double> Position;
+								get_Position_Ctrl(&Position);
+								Position_Sensor laser_sensor;
+								if( GetPositionSensor( 15, &laser_sensor )){
+									if(laser_sensor.data.available) {
+										if(fabs(laser_sensor.data.position.z - (Position.z - homeZ)) > 50){
+												// 激光数据与解算高度相差太大,降落
+											isLaserHeightAbnormal = true;
+										}
+									}
+								}
+							}
+							
+							if(isLaserHeightAbnormal){
+								Attitude_Control_set_YawLock();
+								Position_Control_set_XYLock();
+								Position_Control_set_TargetVelocityZ(-50);	
+								break;	
+							}
+							
+							int16_t res = Process_NavCmd( MAV_CMD_NAV_TAKEOFF, freq, MAV_FRAME_BODY_FLU, params, &navInf );
+							if(  NavCmdRs_SuccessOrFault(res))
+							{	//起飞完成
+//								if( GetPositionSensor( 15, &laser_sensor )){
+//									if(laser_sensor.data.available) {
+//										double heightDiff = laser_sensor.data.position.z - (studio_msg.params[0] * 100);
+//										if(fabs(heightDiff)>3){
+//											Position_Control_set_XYLock();
+//											Position_Control_set_TargetPositionZ(Position.z-heightDiff,fabs(heightDiff)>10 ? 30 : 8);
+//										}else{
+//											Position_Control_set_ZLock();
+//											studio_msg.cmd = 0;	
+//											PZStudio_Ack(PZStudio_TakeOff);
+//											init_NavCmdInf(&navInf);										
+//											break;				
+//										}
+//									}else{
+//										Position_Control_set_XYLock();
+//										Position_Control_set_ZLock();
+//									}
+//								}
+//								else
+//								{
+//									Position_Control_set_XYLock();
+//									Position_Control_set_ZLock();
+//								}
+
+								Position_Control_set_ZLock();
+								Position_Control_set_XYLock();
+								studio_msg.cmd = 0;	
+								PZStudio_Ack(PZStudio_TakeOff);
+								init_NavCmdInf(&navInf);										
+								break;	
+							}
+							break;
+						}
+						case 2: {		//无人机降落					
+							Attitude_Control_set_YawLock();
+							Position_Control_set_XYLock();
+							Position_Control_set_TargetVelocityZ(-studio_msg.params[0]);
+							
+							Position_Sensor laser_sensor;
+							GetPositionSensor( 15, &laser_sensor );
+							if((laser_sensor.data.available) && (laser_sensor.data.position.z<6)){
+								studio_msg.cmd = 0;
+								Attitude_Control_Disable();
+								xEventGroupClearBits(polygonEvents, (1<<0));
+								car_stop_all();
+							//	PZStudio_Ack(PZStudio_Landing);
+								return MR_Err;
+							}
+							break;
+						}
+						case 3: {		//无人机顺时针逆时针旋转
+							Position_Control_set_XYLock();
+							Position_Control_set_ZLock();
+							double yawTrackErr;
+							Attitude_Control_get_YawTrackErr(&yawTrackErr);
+							if( yawTrackErr < 0.01 ) {
+								studio_msg.cmd = 0;
+								PZStudio_Ack(PZStudio_Rotate);
+							}
+							break;
+						}
+						case 4: {		//无人机方向控制	
+							//前:03/后:04/左:05/右:06/上:01/下:02
+							vector3<double> Position;
+							get_Position_Ctrl(&Position);
+							Position_Sensor laser_sensor;
+							if(studio_msg.params[0] == 1) {	//上升
+								Position_Control_set_XYLock();
+								if( GetPositionSensor( 15, &laser_sensor )){
+									if(laser_sensor.data.available) {
+										if(laser_sensor.data.position.z<maxHeight){
+											if(studio_msg.params[1]>maxHeight)
+												studio_msg.params[1]=maxHeight;
+											double heightDiff = laser_sensor.data.position.z-studio_msg.params[1];
+											if(fabs(heightDiff)>8){
+												Position_Control_set_ZAutoSpeed(studio_msg.params[2], studio_msg.params[2]);
+												Position_Control_set_TargetPositionZ(Position.z-heightDiff, 0);
+											}else{
+												Position_Control_set_ZLock();
+												studio_msg.cmd = 0;
+												PZStudio_Ack(PZStudio_WayPoint_1);
+												break;		
+											}
+										} else {
+										  // 限制高度
+											Position_Control_set_ZLock();
+											studio_msg.cmd = 0;
+											PZStudio_Ack(PZStudio_WayPoint_1);
+											break;											
+										}
+									}else
+										Position_Control_set_ZLock();
+								} else {
+									Position_Control_set_ZLock();
+								}	
+							} 
+							else if(studio_msg.params[0] == 2) {	//下降
+								Position_Control_set_XYLock();
+								if( GetPositionSensor( 15, &laser_sensor )){
+									if(laser_sensor.data.available) {
+										double heightDiff = laser_sensor.data.position.z-(studio_msg.params[1]);
+										if(fabs(heightDiff)>8){
+											Position_Control_set_ZAutoSpeed(studio_msg.params[2], studio_msg.params[2]);
+											Position_Control_set_TargetPositionZ(Position.z-heightDiff, 0);
+										}else{
+											Position_Control_set_ZLock();
+											studio_msg.cmd = 0;
+											PZStudio_Ack(PZStudio_WayPoint_1);
+											break;		
+										}
+									}else
+										Position_Control_set_ZLock();
+								}
+								else
+								{
+									Position_Control_set_ZLock();
+								}	
+							} 
+							else {		//前后左右
+								double params[7];
+								switch((int)studio_msg.params[0]) {
+									case 3: {	//前进
+										params[0] = 2;
+										params[1] = 0;
+										params[2] = 0;
+										params[3] = 1000;
+										params[4] = studio_msg.params[1] / 100;	params[5] = 0;
+										params[6] = 0;
+										break;
+									}
+									case 4: {	//后退
+										params[0] = 2;
+										params[1] = 0;
+										params[2] = 0;
+										params[3] = 1000;
+										params[4] = -studio_msg.params[1] / 100;	params[5] = 0;
+										params[6] = 0;
+										break;
+									}
+									case 5: {	//左移
+										params[0] = 2;
+										params[1] = 0;
+										params[2] = 0;
+										params[3] = 1000;
+										params[4] = 0;	params[5] = studio_msg.params[1] / 100;
+										params[6] = 0;
+										break;
+									}
+									case 6: {	//右移
+										params[0] = 2;
+										params[1] = 0;
+										params[2] = 0;
+										params[3] = 1000;
+										params[4] = 0;	params[5] = -studio_msg.params[1] / 100;
+										params[6] = 0;
+										break;
+									}
+								}
+								
+								Position_Control_set_XYAutoSpeed(studio_msg.params[2]);
+								Position_Control_set_XYZAutoSpeed(studio_msg.params[2]);
+								int16_t res = Process_NavCmd( MAV_CMD_NAV_WAYPOINT, freq, MAV_FRAME_BODY_FLU, params, &navInf );
+								if( NavCmdRs_SuccessOrFault(res) ) {	//飞直线完成
+									init_NavCmdInf(&navInf);
+									studio_msg.cmd = 0;
+									PZStudio_Ack(PZStudio_WayPoint_1);
+								}
+							}
+							break;
+						}
+						case 5: {		//无人机飞航点	
+							double params[7];
+							params[0] = 2;
+							params[1] = 0;
+							params[2] = 0;
+							params[3] = 1000;
+							
+							if(studio_msg.params[1] == 1) {		//前进
+								params[4] = studio_msg.params[2] / 100;	
+							} else if(studio_msg.params[1] == 2) {		//后退
+								params[4] = -studio_msg.params[2] / 100;	
+							}
+							
+							if(studio_msg.params[3] == 1) {		//左移
+								params[5] = studio_msg.params[4] / 100;	
+							} else if(studio_msg.params[3] == 2) {		//右移
+								params[5] = -studio_msg.params[4] / 100;	
+							}
+							
+							if(studio_msg.params[5] == 1) {		//上升
+								params[6] = studio_msg.params[6] / 100;	
+							} else if(studio_msg.params[5] == 2) {		//下降
+								params[6] = -studio_msg.params[6] / 100;	
+							}
+							
+							vector3<double> Position;
+							get_Position_Ctrl(&Position);
+							Position_Sensor laser_sensor;
+							
+							if( GetPositionSensor( 15, &laser_sensor )){
+								if(laser_sensor.data.available) {
+									if(laser_sensor.data.position.z > maxHeight) {		//限制高度
+										Position_Control_set_ZLock();
+										studio_msg.cmd = 0;
+										PZStudio_Ack(PZStudio_WayPoint_2);
+										break;
+									}
+								}	
+							}
+							
+							
+							Position_Control_set_XYAutoSpeed(studio_msg.params[0]);
+							int16_t res = Process_NavCmd( MAV_CMD_NAV_WAYPOINT, freq, MAV_FRAME_BODY_FLU, params, &navInf );
+							if( NavCmdRs_SuccessOrFault(res) ) {	//飞直线完成
+								init_NavCmdInf(&navInf);
+								studio_msg.cmd = 0;
+								PZStudio_Ack(PZStudio_WayPoint_2);
+							}
+							break;
+						}
+						case 6: {		//无人机速度飞行
+							static uint32_t time_count;
+							
+							if(studio_msg.params[1] == 0x35) {		//上升
+								vector3<double> Position;
+								get_Position_Ctrl(&Position);
+								Position_Sensor laser_sensor;
+								
+								Attitude_Control_set_YawLock();
+								Position_Control_set_XYLock();
+								
+								if( GetPositionSensor( 15, &laser_sensor )){
+									if(laser_sensor.data.available) {
+										if(laser_sensor.data.position.z<maxHeight){
+												Position_Control_set_TargetVelocityZ(studio_msg.params[0]);
+										} else {		//限制高度
+											Position_Control_set_ZLock();
+											time_count = 0;
+											studio_msg.cmd = 0;
+											PZStudio_Ack(PZStudio_WayPoint_3);
+										}
+									}	
+								}
+								time_count++;
+								
+								if(studio_msg.params[2] <= 2) {
+									Position_Control_set_ZLock();
+									time_count = 0;
+									studio_msg.cmd = 0;
+									PZStudio_Ack(PZStudio_WayPoint_3);
+								} else if(time_count >= (studio_msg.params[2] / 2)) {
+									Position_Control_set_ZLock();
+									time_count = 0;
+									studio_msg.cmd = 0;
+									PZStudio_Ack(PZStudio_WayPoint_3);
+								}
+							} 
+							else if(studio_msg.params[1] == 0x36) {		//下降
+								Attitude_Control_set_YawLock();
+								Position_Control_set_XYLock();
+								Position_Control_set_TargetVelocityZ(-studio_msg.params[0]);
+								time_count++;
+								if(studio_msg.params[2] <= 2) {
+									Position_Control_set_ZLock();
+									time_count = 0;
+									studio_msg.cmd = 0;
+									PZStudio_Ack(PZStudio_WayPoint_3);
+								} else if(time_count >= (studio_msg.params[2] / 2)) {
+									Position_Control_set_ZLock();
+									time_count = 0;
+									studio_msg.cmd = 0;
+									PZStudio_Ack(PZStudio_WayPoint_3);
+								}
+							} 
+							else {
+								double params[7];
+								switch((int)studio_msg.params[1]) {
+									case 0x31: {	//前进
+										params[0] = 2;
+										params[1] = 0;
+										params[2] = 0;
+										params[3] = 1000;
+										params[4] = 1000;	params[5] = 0;
+										params[6] = 0;
+										break;
+									}
+									case 0x32: {	//后退
+										params[0] = 2;
+										params[1] = 0;
+										params[2] = 0;
+										params[3] = 1000;
+										params[4] = -1000;	params[5] = 0;
+										params[6] = 0;
+										break;
+									}
+									case 0x33: {	//左移
+										params[0] = 2;
+										params[1] = 0;
+										params[2] = 0;
+										params[3] = 1000;
+										params[4] = 0;	params[5] = 1000;
+										params[6] = 0;
+										break;
+									}
+									case 0x34: {	//右移
+										params[0] = 2;
+										params[1] = 0;
+										params[2] = 0;
+										params[3] = 1000;
+										params[4] = 0;	params[5] = -1000;
+										params[6] = 0;
+										break;
+									}
+								}
+								
+								Position_Control_set_XYAutoSpeed(studio_msg.params[0]);
+								Position_Control_set_XYZAutoSpeed(studio_msg.params[0]);
+								int16_t res = Process_NavCmd( MAV_CMD_NAV_WAYPOINT, freq, MAV_FRAME_BODY_FLU, params, &navInf );
+								time_count++;
+								if(studio_msg.params[2] <= 2) {
+									Position_Control_set_ZLock();
+									Position_Control_set_XYLock();
+									Attitude_Control_set_YawLock();
+									time_count = 0;
+									studio_msg.cmd = 0;
+									PZStudio_Ack(PZStudio_WayPoint_3);
+								} else if(time_count >= (studio_msg.params[2] / 2)) {
+									Position_Control_set_ZLock();
+									Position_Control_set_XYLock();
+									Attitude_Control_set_YawLock();
+									time_count = 0;
+									studio_msg.cmd = 0;
+									PZStudio_Ack(PZStudio_WayPoint_3);
+								}
+							}
+							break;
+						}
+						case 7: {		//定位当前二维码
+							Quaternion quat;
+							get_history_AirframeQuatY(&quat, 0.1);
+							double roll = quat.getRoll();
+							double pitch = quat.getPitch();
+							double height = sdi_msg.params[3];
+							
+							//读取模式配置
+							ModeFuncCfg MFunc_cfg;
+							ReadParamGroup( "MFunc", (uint64_t*)&MFunc_cfg, 0 );	
+							
+							//倾角补偿
+							double fix_y = -1*MFunc_cfg.openmv_compensation_ratio[0]*(height * tan((roll)));
+							double fix_x = MFunc_cfg.openmv_compensation_ratio[0]*(height * tan((pitch)));
+							
+							double err_x = sdi_msg.params[2] + MFunc_cfg.openmv_offset_y_100[0];
+							double err_y = -(sdi_msg.params[1] + MFunc_cfg.openmv_offset_x_100[0]);
+							
+							static double last_error_x,last_error_y;
+							Position_Control_set_ZLock();
+							
+							static TIME AtageTimeout;
+							static bool yaw_first_lock = false;
+							static int comfirm_position_lock_count = 0;
+							
+							vector3<double> Position;
+							get_Position_Ctrl(&Position);
+							Position_Sensor laser_sensor;
+							
+							static uint8_t first_flag = 0;
+							if(first_flag == 0) {
+								AtageTimeout = TIME::now();
+								first_flag = 1;
+							}
+							
+//							if(AtageTimeout.get_pass_time() > 5) {		//超时
+//								Position_Control_set_XYLock();
+//								Position_Control_set_ZLock();
+//								Attitude_Control_set_YawLock();
+//								studio_msg.cmd = 0;
+//								PZStudio_AckFindAtage(0xff);
+//								first_flag = 0;
+//								yaw_first_lock = false;
+//								comfirm_position_lock_count = 0;
+//							}
+							
+							if(sdi_msg.params[0] != -1)
+							{
+								double temp_yaw = sdi_msg.params[4];
+								static bool yaw_first_lock = false;
+								static double errorSumX = 0, errorSumY = 0;
+								if( (temp_yaw >= 3.0f && temp_yaw <= 357.0f && !yaw_first_lock) || (temp_yaw >= 3.0f && temp_yaw <= 357.0f )) 
+								{
+									Position_Control_set_XYLock();
+									if(temp_yaw <= 180)
+										Attitude_Control_set_Target_YawRate(degree2rad(15.0f));
+									else 
+										Attitude_Control_set_Target_YawRate(degree2rad(-15.0f));
+									if( (temp_yaw < 3.5f && temp_yaw > 356.5f) )
+										yaw_first_lock = true;
+									else
+										yaw_first_lock = false;
+									
+									last_error_x = err_x - fix_x;
+									last_error_y = err_y - fix_y;
+								} 
+								else 
+							  {
+									Attitude_Control_set_YawLock();
+									double x_offset = 0.0;
+									static int comfirm_position_lock_count = 0;
+									double error_x = err_x - fix_x;
+									double error_y = err_y - fix_y;
+									double openmv_error_threshold = MFunc_cfg.openmv_error_threshold[0];
+									if((fabs(error_x) > openmv_error_threshold) || (fabs(error_y) > openmv_error_threshold)) 
+									{
+										errorSumX += (0.05 * error_x);
+										if(fabs(errorSumX)>=20)
+											errorSumX = errorSumX>0 ? 20 : -20;
+										
+										errorSumY += (0.05 * error_y);
+										if(fabs(errorSumY)>=20)
+											errorSumY = errorSumY>0 ? 20 : -20;
+										
+										double ouputX = MFunc_cfg.openmv_lock_p[0] * error_x + 0*(error_x - last_error_x) + (1) * errorSumX;
+										double ouputY = MFunc_cfg.openmv_lock_p[0] * error_y + 0*(error_y - last_error_y) + (1) * errorSumY;
+										
+//										debug_test[13] = error_x;
+//										debug_test[14] = error_y;
+//										debug_test[15]++;	
+
+										last_error_x = error_x;
+										last_error_y = error_y;
+										
+										vector2<double> vel( ouputX, ouputY );
+										//vel.constrain(100);
+										float angleLimit = MFunc_cfg.openmv_lock_angle_limit[0];
+										Position_Control_set_TargetVelocityBodyHeadingXY_AngleLimit(
+											vel.x, vel.y, 
+											angleLimit, angleLimit);
+										comfirm_position_lock_count=0;
+									//	setLedManualCtrl(100, 0, 0, false, 0 );
+									} 
+									else 
+									{
+										debug_test[15]--;	
+										comfirm_position_lock_count++;
+										if(comfirm_position_lock_count>=3)
+										{
+											Position_Control_set_XYLock();
+											Position_Control_set_ZLock();
+											Attitude_Control_set_YawLock();
+											studio_msg.cmd = 0;
+											first_flag = 0;
+											PZStudio_AckFindAtage(0);
+											yaw_first_lock = false;
+											comfirm_position_lock_count = 0;
+											
+											errorSumX = 0;
+											errorSumY = 0;
+											last_error_x=0;
+											last_error_y=0;
+										}
+										else
+										{
+							//				setLedManualCtrl(0, 0, 100, false, 0 );
+											Attitude_Control_set_YawLock();
+											Position_Control_set_ZLock();
+											Position_Control_set_XYLock();
+										}
+									}
+								}
+							} 
+							else 
+							{
+								Attitude_Control_set_YawLock();
+								Position_Control_set_XYLock();
+								Position_Control_set_ZLock();
+							}
+							break;
+						}
+						case 8: {		//无人机巡线
+							Position_Control_set_ZLock();
+							
+							if(sdi_msg.params[0] == 1) {
+								//逆时针为正角度误差（度）
+								double angle_err = -msg.params[4];
+								double angle_err_rad = degree2rad(angle_err);
+								//距离误差向左为正（无单位）
+								double pos_err = -msg.params[1];
+								//修正偏航头朝直线
+								Attitude_Control_set_Target_YawRate( degree2rad(constrain( angle_err, 10.0 ) ));
+								//Position_Control_set_XYLock();
+								
+								if(fabs(angle_err)<2.5){
+									//Attitude_Control_set_YawLock();
+									//求巡线压线修正速度
+									float ratio = 1;
+									Position_Sensor laser_sensor;
+									GetPositionSensor( 15, &laser_sensor );
+									if((laser_sensor.data.available)){
+										if(laser_sensor.data.position.z>50)
+											ratio = 0.6;
+										else
+											ratio = 1.0;
+									}
+									
+									vector2<double> d_vel;
+									d_vel.y = pos_err*cos(angle_err_rad);
+									d_vel.x = pos_err*sin(-angle_err_rad);
+									d_vel *= ratio;
+									d_vel.constrain(15);
+									//求巡线前向速度
+									vector2<double> f_vel;
+									f_vel.y = sin(angle_err_rad);
+									f_vel.x = cos(angle_err_rad);
+									f_vel *= constrain( ( 15 - fabs(angle_err) ), 3.0, 12.0 );
+									Position_Control_set_TargetVelocityBodyHeadingXY_AngleLimit( d_vel.x+f_vel.x, d_vel.y+f_vel.y , 0.05, 0.05);
+								}
+							}
+							else {
+								Position_Control_set_XYLock();
+								Attitude_Control_set_YawLock();
+							}
+							break;
+						}
+						case 9: {		//飞向特定二维码
+							
+							PZStudio_Ack(PZStudio_FlyAtage);
+							break;
+						}
+						case 10: {	//无人机定位二维码降落
+							Quaternion quat;
+							get_history_AirframeQuatY(&quat, 0.1);
+							double roll = quat.getRoll();
+							double pitch = quat.getPitch();
+							double height = sdi_msg.params[3];
+							
+							//读取模式配置
+							ModeFuncCfg MFunc_cfg;
+							ReadParamGroup( "MFunc", (uint64_t*)&MFunc_cfg, 0 );	
+							
+							//倾角补偿
+							double fix_y = -1*MFunc_cfg.openmv_compensation_ratio[0]*(height * tan((roll)));
+							double fix_x = MFunc_cfg.openmv_compensation_ratio[0]*(height * tan((pitch)));
+							double err_x = sdi_msg.params[2] + MFunc_cfg.openmv_offset_y_100[0];
+							double err_y = -(sdi_msg.params[1] + MFunc_cfg.openmv_offset_x_100[0]);
+							
+							Position_Sensor laser_sensor;
+							GetPositionSensor( 15, &laser_sensor );
+							if(sdi_msg.params[0] != -1/*== MFunc_cfg.openmv_atage_id[0]*/ && laser_sensor.data.available && laser_sensor.data.position.z>50) 
+							{// 有二维码信息则边降边调整
+								double temp_yaw = sdi_msg.params[4];	
+								if(temp_yaw >= 4.0f && temp_yaw <= 356.0f) 
+								{
+									Position_Control_set_XYLock();
+									Position_Control_set_ZLock();
+									if(temp_yaw <= 180)
+										Attitude_Control_set_Target_YawRate(degree2rad(20.0f));
+									else 
+										Attitude_Control_set_Target_YawRate(degree2rad(-20.0f));
+								} 
+								else if((fabs(err_x - fix_x) > 0.3f) || (fabs(err_y - fix_y) > 0.3f)) 
+								{
+									vector2<double> vel( (err_x - fix_x) * MFunc_cfg.openmv_lock_p[0], (err_y - fix_y) * MFunc_cfg.openmv_lock_p[0] );
+									//vel.constrain(20);
+									float angleLimit = MFunc_cfg.openmv_lock_angle_limit[0];
+									Position_Control_set_TargetVelocityBodyHeadingXY_AngleLimit(
+										vel.x, vel.y, 
+										0.15, 0.15);							
+									Attitude_Control_set_YawLock();
+									Position_Control_set_TargetVelocityZ(-20);
+								} 
+								else 
+								{
+									Attitude_Control_set_YawLock();
+									Position_Control_set_XYLock();
+									Position_Control_set_TargetVelocityZ(-40);								
+								}
+							}
+							else 
+							{// 没有二维码信息或者高度低则快速降落
+								Attitude_Control_set_YawLock();
+								Position_Control_set_XYLock();
+								Position_Control_set_TargetVelocityZ(-80);
+								if((laser_sensor.data.available) && (laser_sensor.data.position.z<6)){
+									Attitude_Control_Disable();
+									xEventGroupClearBits(polygonEvents, (1<<0));
+									car_stop_all();
+									return MR_Err;
+								}
+							}	
+							break;
+						}
+						case 11: {	//二维码偏移校准
+							static uint8_t count = 0;
+							static float sum_x = 0, sum_y = 0;
+							
+							if(count < 50) {		//等待1s
+								count ++;
+							} else if (count < 70) {		//取20个有效结果
+								if(sdi_msg.params[0] == 4) {
+									count ++;
+									sum_x += sdi_msg.params[1];
+									sum_y += sdi_msg.params[2];
+								}
+							} else {
+								sum_x /= 20.0;
+								sum_y /= 20.0;
+								uint64_t sumX = *(uint64_t*)&sum_x;
+								uint64_t sumY = *(uint64_t*)&sum_y;
+								UpdateParam( "mv_offset_x_100", sumX);
+								UpdateParam( "mv_offset_y_100", sumY);
+								
+								count = 0;
+								sum_x = 0;
+								sum_y = 0;
+								studio_msg.cmd = 0;
+								PZStudio_Ack(PZStudio_AtageOffset);
+							}
+							break;
+						}
+						case 12: {	//电机上锁
+								Attitude_Control_Disable();
+								xEventGroupClearBits(polygonEvents, (1<<0));
+								car_stop_all();
+							return MR_Err;
+						}
+						case 13: {		//定点当前位置高度	
+							vector3<double> Position;
+							get_Position_Ctrl(&Position);
+							Position_Sensor laser_sensor;
+							Position_Control_set_XYLock();
+							Attitude_Control_set_YawLock();
+							
+							if( GetPositionSensor( 15, &laser_sensor ))
+							{
+								if(laser_sensor.data.available) 
+								{
+									if(laser_sensor.data.position.z<maxHeight)
+									{
+										if(temp_msg.params[0]>maxHeight)
+											temp_msg.params[0]=maxHeight;
+										double heightDiff = laser_sensor.data.position.z-studio_msg.params[0];
+										
+										if(fabs(heightDiff)>4)
+										{
+										//	Position_Control_set_TargetPositionZ(Position.z-heightDiff, fabs(heightDiff)>10 ? 30 : 8);
+											if( heightDiff > 0 )
+											{
+												Position_Control_set_TargetVelocityZ(-15);
+											}
+											else 
+											{
+												Position_Control_set_TargetVelocityZ(15);
+											}
+										}
+										else
+										{
+											Position_Control_set_ZLock();
+											studio_msg.cmd = 0;
+											PZStudio_Ack(PZStudio_Goto_Altitude);
+											break;		
+										}
+									}
+									else
+									{
+									  // 限制高度
+										Position_Control_set_ZLock();
+										studio_msg.cmd = 0;
+										PZStudio_Ack(PZStudio_Goto_Altitude);
+										break;											
+									}
+								}
+								else
+								{
+									Position_Control_set_ZLock();
+								}
+							}
+							else
+							{
+								Position_Control_set_ZLock();
+							}	
+							break;
+						}
+						default: {
+							Position_Control_set_ZLock();
+							Position_Control_set_XYLock();
+							Attitude_Control_set_YawLock();
+							break;
+						}
+					}
+				} 
+				else if(polygonmode.mode == 0) 
+				{
+					static double homeZ = 0;
+					static uint8_t homez_getflag = false;
+					if(temp_msg.cmd == 3)
+					{
+						vector3<double> Position;
+						get_Position_Ctrl(&Position);
+						
+						if(homez_getflag == false)
+							homeZ = Position.z;
+						
+						homez_getflag = true;
+					}
+					else 
+					{
+						homez_getflag = false;
+					}
+					
+					switch(temp_msg.cmd) 
+					{		//无屏编程台
+						case 1: {		//LED控制
+							Position_Control_set_ZLock();
+							Position_Control_set_XYLock();
+							setLedManualCtrl(temp_msg.params[0], temp_msg.params[1], temp_msg.params[2], false, 0 );
+							//resumeTaskFlag = true;
+							temp_msg.cmd = 0;
+							break;
+						}
+						case 2: {		//LED关
+							Position_Control_set_ZLock();
+							Position_Control_set_XYLock();
+							setLedManualCtrl(0, 0, 0, false, 0 );
+							//resumeTaskFlag = true;
+							temp_msg.cmd = 0;
+							break;
+						}
+						case 3: {		//无人机起飞
+//							//读取模式配置
+//							ModeFuncCfg MFunc_cfg;
+//							ReadParamGroup( "MFunc", (uint64_t*)&MFunc_cfg, 0 );
+							
+							Position_Control_set_XYLock();
+							Attitude_Control_set_YawLock();
+							double params[7];
+							params[0] = 0;
+							params[3] = nan("");
+							params[4] = 0;	params[5] = 0;
+							//params[6] = MFunc_cfg.openmv_takeoff_height[0];
+							params[6] = temp_msg.params[0];
+							
+							bool inFlight;
+							get_is_inFlight(&inFlight);
+							if(inFlight == true)
+							{
+								vector3<double> Position;
+								get_Position_Ctrl(&Position);
+								Position_Sensor laser_sensor;
+								if( GetPositionSensor( 15, &laser_sensor )){
+									if(laser_sensor.data.available) {
+										if(fabs(laser_sensor.data.position.z - (Position.z - homeZ)) > 50){
+												// 激光数据与解算高度相差太大,降落
+											isLaserHeightAbnormal = true;
+										}
+									}
+								}
+							}
+							
+							if(isLaserHeightAbnormal){
+								Attitude_Control_set_YawLock();
+								Position_Control_set_XYLock();
+								Position_Control_set_TargetVelocityZ(-50);	
+								break;	
+							}
+							
+							int16_t res = Process_NavCmd( MAV_CMD_NAV_TAKEOFF, freq, MAV_FRAME_BODY_FLU, params, &navInf );
+							if(  NavCmdRs_SuccessOrFault(res))
+							{	//起飞完成
+								
+	//							Position_Sensor gps_sensor;
+	//							static uint8_t count = 0;
+	//							if( GetPositionSensor( 15, &gps_sensor )){
+	//								if(gps_sensor.data.available) {
+	//									if(gps_sensor.data.position.z>95){
+	//										Position_Control_set_TargetVelocityZ(-5);
+	//									}else if(gps_sensor.data.position.z<85){
+	//										setLedManualCtrl(0,100, 0, false, 0 );
+	//										Position_Control_set_TargetVelocityZ(5);
+	//									}else{
+	//										init_NavCmdInf(&navInf);
+	//										Position_Control_set_ZLock();
+	//										resumeTaskFlag = true;
+	//										temp_msg.cmd = 0;
+	//									}
+	//								}else{
+	//									Position_Control_set_ZLock();
+	//									setLedManualCtrl(0,0, 100, false, 0 );
+	//									os_delay(1);
+	//								}
+	//							}
+								
+			
+//								if( GetPositionSensor( 15, &laser_sensor )){
+//									if(laser_sensor.data.available) {
+//										double heightDiff = laser_sensor.data.position.z - (MFunc_cfg.openmv_takeoff_height[0]*100);
+//										if(fabs(heightDiff)>3){
+//											Position_Control_set_XYLock();
+//											Position_Control_set_TargetPositionZ(Position.z-heightDiff,fabs(heightDiff)>10 ? 20 : 5);
+//										}else{
+//											Position_Control_set_ZLock();
+//											resumeTaskFlag = true;
+//											temp_msg.cmd = 0;	
+//											init_NavCmdInf(&navInf);										
+//											break;				
+//										}	
+//									}else{
+//										Position_Control_set_XYLock();
+//										Position_Control_set_ZLock();
+//									}
+//								}
+//								else
+//								{
+//									Position_Control_set_XYLock();
+//									Position_Control_set_ZLock();
+//								}
+
+								Position_Control_set_ZLock();
+								Position_Control_set_XYLock();
+								resumeTaskFlag = true;
+								temp_msg.cmd = 0;	
+								init_NavCmdInf(&navInf);										
+							}
+							else
+							{		
+								//setLedManualCtrl(100,100, 100, false, 0 );
+							}
+							break;
+						}
+						case 4: {		//无人机降落
+//							temp_msg.cmd = 0;
+//							resumeTaskFlag = true;
+//							Attitude_Control_Disable(1);
+//							xEventGroupSetBits( polygonEvents , (1<<0) );
+//							os_delay(0.5);
+//							xEventGroupClearBits(polygonEvents, (1<<0));
+//							return MR_Err;
+							
+							Quaternion quat;
+							get_history_AirframeQuatY(&quat, 0.1);
+							double roll = quat.getRoll();
+							double pitch = quat.getPitch();
+							double height = sdi_msg.params[3];
+
+							//读取模式配置
+							ModeFuncCfg MFunc_cfg;
+							ReadParamGroup( "MFunc", (uint64_t*)&MFunc_cfg, 0 );	
+							
+							//倾角补偿
+							double fix_y = -1*MFunc_cfg.openmv_compensation_ratio[0]*(height * tan((roll)));
+							double fix_x = MFunc_cfg.openmv_compensation_ratio[0]*(height * tan((pitch)));
+							
+							double err_x = sdi_msg.params[2] + MFunc_cfg.openmv_offset_y_100[0];
+							double err_y = -(sdi_msg.params[1] + MFunc_cfg.openmv_offset_x_100[0]);
+							
+							Position_Sensor laser_sensor;
+							GetPositionSensor( 15, &laser_sensor );
+							if(sdi_msg.params[0] == MFunc_cfg.openmv_atage_id[0] && laser_sensor.data.available && laser_sensor.data.position.z>50) 
+							{// 有二维码信息则边降边调整
+								double temp_yaw = sdi_msg.params[4];	
+								if(temp_yaw >= 4.0f && temp_yaw <= 356.0f) 
+								{
+									Position_Control_set_XYLock();
+									Position_Control_set_ZLock();
+									if(temp_yaw <= 180)
+										Attitude_Control_set_Target_YawRate(degree2rad(20.0f));
+									else 
+										Attitude_Control_set_Target_YawRate(degree2rad(-20.0f));
+								} 
+								else if((fabs(err_x - fix_x) > 0.3f) || (fabs(err_y - fix_y) > 0.3f)) 
+								{
+									vector2<double> vel( (err_x - fix_x) * MFunc_cfg.openmv_lock_p[0], (err_y - fix_y) * MFunc_cfg.openmv_lock_p[0] );
+									//vel.constrain(20);
+									float angleLimit = MFunc_cfg.openmv_lock_angle_limit[0];
+									Position_Control_set_TargetVelocityBodyHeadingXY_AngleLimit(
+										vel.x, vel.y, 
+										0.15, 0.15);							
+									Attitude_Control_set_YawLock();
+									Position_Control_set_TargetVelocityZ(-15);
+								} 
+								else 
+							  {
+									Attitude_Control_set_YawLock();
+									Position_Control_set_XYLock();
+									Position_Control_set_TargetVelocityZ(-40);								
+								}
+							}
+							else 
+							{// 没有二维码信息或者高度低则快速降落
+								Attitude_Control_set_YawLock();
+								Position_Control_set_XYLock();
+								Position_Control_set_TargetVelocityZ(-50);
+								if((laser_sensor.data.available) && (laser_sensor.data.position.z<6)){
+									temp_msg.cmd = 0;
+									resumeTaskFlag = true;
+									Attitude_Control_Disable(1);
+									xEventGroupSetBits( polygonEvents , (1<<0) );
+									os_delay(0.5);
+									xEventGroupClearBits(polygonEvents, (1<<0));
+									return MR_Err;
+								}
+							}						
+							break;
+						}
+						case 5: {		//无人机前进
+//							Attitude_Control_set_YawLock();
+//							Position_Control_set_ZLock();
+							double params[7];
+							params[0] = 2;
+							params[1] = 0;
+							params[2] = 0;
+							params[3] = 1000;
+							params[4] = (0.5 * temp_msg.params[0]);	params[5] = 0;
+							params[6] = 0;
+							Position_Control_set_XYAutoSpeed(30);
+							int16_t res = Process_NavCmd( MAV_CMD_NAV_WAYPOINT, freq, MAV_FRAME_BODY_FLU, params, &navInf );
+							if( NavCmdRs_SuccessOrFault(res) ) {	//飞直线完成
+								init_NavCmdInf(&navInf);
+								temp_msg.cmd = 0;
+								resumeTaskFlag = true;
+							}
+							break;
+						}
+						case 6: {		//无人机后退	
+							double params[7];
+							params[0] = 2;
+							params[1] = 0;
+							params[2] = 0;
+							params[3] = 1000;
+							params[4] = -1 * (0.5 * temp_msg.params[0]);	params[5] = 0;
+							params[6] = 0;
+							Position_Control_set_XYAutoSpeed(30);
+							int16_t res = Process_NavCmd( MAV_CMD_NAV_WAYPOINT, freq, MAV_FRAME_BODY_FLU, params, &navInf );
+							if( NavCmdRs_SuccessOrFault(res) ) {	//飞直线完成
+								init_NavCmdInf(&navInf);
+								temp_msg.cmd = 0;
+								resumeTaskFlag = true;	
+//								if(laser_height_should_hold_bool){
+//									laser_height_hold_time = TIME::now();
+//								}
+							}
+							break;
+						}
+						case 7: {		//无人机左移
+							double params[7];
+							params[0] = 2;
+							params[1] = 0;
+							params[2] = 0;
+							params[3] = 1000;
+							params[4] = 0;	
+							params[5] = (0.5 * temp_msg.params[0]);
+							params[6] = 0;
+							Position_Control_set_XYAutoSpeed(30);
+							int16_t res = Process_NavCmd( MAV_CMD_NAV_WAYPOINT, freq, MAV_FRAME_BODY_FLU, params, &navInf );
+							if( NavCmdRs_SuccessOrFault(res) ) {	//飞直线完成
+								init_NavCmdInf(&navInf);
+								temp_msg.cmd = 0;
+								resumeTaskFlag = true;
+							}
+							break;
+						}
+						case 8: {		//无人机右移
+	//						Attitude_Control_set_YawLock();
+	//						Position_Control_set_ZLock();
+							double params[7];
+							params[0] = 2;
+							params[1] = 0;
+							params[2] = 0;
+							params[3] = 1000;
+							params[4] = 0;	
+							params[5] = -1 * (0.5 * temp_msg.params[0]);
+							params[6] = 0;
+							Position_Control_set_XYAutoSpeed(350);
+							int16_t res = Process_NavCmd( MAV_CMD_NAV_WAYPOINT, freq, MAV_FRAME_BODY_FLU, params, &navInf );
+							if( NavCmdRs_SuccessOrFault(res) ) {	//飞直线完成
+								init_NavCmdInf(&navInf);
+								temp_msg.cmd = 0;
+								resumeTaskFlag = true;
+							}
+							break;
+						}
+						case 9: {		//无人机上升
+	//						static uint8_t count = 0;
+	//						Position_Control_set_XYLock();
+	//						
+	//						Position_Sensor gps_sensor;
+	//						if( GetPositionSensor( 15, &gps_sensor )){
+	//							if((gps_sensor.data.available) && (gps_sensor.data.position.z >= temp_msg.params[0] - 3)) {
+	//								count ++;
+	//								Position_Control_set_ZLock();
+	//								if(count >= 10) {
+	//									temp_msg.cmd = 0;
+	//									resumeTaskFlag = true;
+	//									count = 0;
+	//								}
+	//							} else {
+	//								Position_Control_set_TargetVelocityZ(12);
+	//								count = 0;
+	//							}
+	//						}
+	//						break;
+							
+							vector3<double> Position;
+							get_Position_Ctrl(&Position);
+							Position_Sensor laser_sensor;
+							Position_Control_set_XYLock();
+							Attitude_Control_set_YawLock();
+							if( GetPositionSensor( 15, &laser_sensor )){
+								if(laser_sensor.data.available) {
+									if(laser_sensor.data.position.z<maxHeight){
+										if(temp_msg.params[0]>maxHeight)
+											temp_msg.params[0]=maxHeight;
+										double heightDiff = laser_sensor.data.position.z-temp_msg.params[0];
+										if(fabs(heightDiff)>4){
+											Position_Control_set_TargetPositionZ(Position.z-heightDiff, fabs(heightDiff)>10 ? 30 : 8);
+										}else{
+											Position_Control_set_ZLock();
+											resumeTaskFlag = true;
+											temp_msg.cmd = 0;
+											break;		
+										}
+									}else{
+									  // 限制高度
+										Position_Control_set_ZLock();
+										resumeTaskFlag = true;
+										temp_msg.cmd = 0;
+										break;											
+									}
+								}else
+									Position_Control_set_ZLock();
+							}
+							else
+							{
+								Position_Control_set_ZLock();
+							}						
+							break;
+						}
+						case 10: {	//无人机下降
+	//						static uint8_t count = 0;
+	//						Position_Control_set_XYLock();
+	//						Position_Sensor gps_sensor;
+	//						if( GetPositionSensor( 15, &gps_sensor )){
+	//							if((gps_sensor.data.available) && (gps_sensor.data.position.z <= temp_msg.params[0])) {
+	//								count ++;
+	//								Position_Control_set_ZLock();
+	//								if(count >= 10) {
+	//									temp_msg.cmd = 0;
+	//									resumeTaskFlag = true;
+	//									count = 0;
+	//								}
+	//							} else {
+	//								Position_Control_set_TargetVelocityZ(-8);
+	//								count = 0;
+	//							}
+	//						}
+	//						break;
+							
+								vector3<double> Position;
+								get_Position_Ctrl(&Position);
+								Position_Sensor gps_sensor;
+								Position_Control_set_XYLock();
+								if( GetPositionSensor( 15, &gps_sensor )){
+									if(gps_sensor.data.available) {
+										double heightDiff = gps_sensor.data.position.z-(temp_msg.params[0]);
+										if(fabs(heightDiff)>4){
+											Position_Control_set_TargetPositionZ(Position.z-heightDiff, fabs(heightDiff)>10 ? 30 : 8);
+										}else{
+											Position_Control_set_ZLock();
+											resumeTaskFlag = true;
+											temp_msg.cmd = 0;
+											break;		
+										}
+									}else
+										Position_Control_set_ZLock();
+								}
+								else
+								{
+									Position_Control_set_ZLock();
+								}						
+								break;						
+						}
+						case 11: {	//无人机二维码定位
+	//						bool inFlight;
+	//						get_is_inFlight(&inFlight);
+							
+							Quaternion quat;
+							get_history_AirframeQuatY(&quat, 0.1);
+							double roll = quat.getRoll();
+							double pitch = quat.getPitch();
+							double height = sdi_msg.params[3];
+							
+							//读取模式配置
+							ModeFuncCfg MFunc_cfg;
+							ReadParamGroup( "MFunc", (uint64_t*)&MFunc_cfg, 0 );	
+							
+							//倾角补偿
+							double fix_y = -1*MFunc_cfg.openmv_compensation_ratio[0] * (height * tan((roll)));
+							double fix_x = 	  MFunc_cfg.openmv_compensation_ratio[0] * (height * tan((pitch)));
+							
+							double err_x = sdi_msg.params[2] + MFunc_cfg.openmv_offset_y_100[0];
+							double err_y = -(sdi_msg.params[1] + MFunc_cfg.openmv_offset_x_100[0]);
+							
+							static double last_error_x,last_error_y;
+							
+							Position_Control_set_ZLock();
+							if(sdi_msg.params[0] == MFunc_cfg.openmv_atage_id[0])
+					//		if(sdi_msg.params[0] != -1)
+							{
+								double temp_yaw = sdi_msg.params[4];
+								static bool yaw_first_lock = false;
+								static double errorSumX = 0, errorSumY = 0;
+								static TIME yaw_lock_pass_time(1);
+								if( (temp_yaw >= 3.0f && temp_yaw <= 357.0f && !yaw_first_lock) || (temp_yaw >= 3.0f && temp_yaw <= 357.0f )) 
+								{
+									Position_Control_set_XYLock();
+									if(temp_yaw <= 180)
+										Attitude_Control_set_Target_YawRate(degree2rad(15.0f));
+									else 
+										Attitude_Control_set_Target_YawRate(degree2rad(-15.0f));
+									if( (temp_yaw < 3.5f && temp_yaw > 356.5f) ){
+										yaw_lock_pass_time = TIME::now();
+										yaw_first_lock = true;
+									}
+									else
+										yaw_first_lock = false;
+									
+									last_error_x = err_x - fix_x;
+									last_error_y = err_y - fix_y;
+								} 
+								else 
+							  {
+									Attitude_Control_set_YawLock();
+									
+									double x_offset = 0.0;
+									static int comfirm_position_lock_count = 0;
+									double error_x = err_x - fix_x;
+									double error_y = err_y - fix_y;
+									double openmv_error_threshold = MFunc_cfg.openmv_error_threshold[0];
+									
+									if((fabs(error_x) > openmv_error_threshold) || (fabs(error_y) > openmv_error_threshold)) 
+									{
+										errorSumX += (0.05 * error_x);
+										if(fabs(errorSumX)>=20)
+											errorSumX = errorSumX>0 ? 20 : -20;
+										
+										errorSumY += (0.05 * error_y);
+										if(fabs(errorSumY)>=20)
+											errorSumY = errorSumY>0 ? 20 : -20;
+										
+										double ouputX = MFunc_cfg.openmv_lock_p[0] * error_x + 0*(error_x - last_error_x) + (1) * errorSumX;
+										double ouputY = MFunc_cfg.openmv_lock_p[0] * error_y + 0*(error_y - last_error_y) + (1) * errorSumY;
+										
+										//debug_test[13] = error_x;
+										//debug_test[14] = error_y;
+										//ebug_test[15]++;	
+
+										last_error_x = error_x;
+										last_error_y = error_y;
+										
+										vector2<double> vel( ouputX, ouputY );
+										//vel.constrain(100);
+										float angleLimit = MFunc_cfg.openmv_lock_angle_limit[0];
+										Position_Control_set_TargetVelocityBodyHeadingXY_AngleLimit(
+											vel.x, vel.y, 
+											angleLimit, angleLimit);
+										comfirm_position_lock_count=0;
+									//	setLedManualCtrl(100, 0, 0, false, 0 );
+									} 
+									else 
+									{
+										//debug_test[15]--;	
+										comfirm_position_lock_count++;
+										if(comfirm_position_lock_count>=3)
+										{
+											Position_Control_set_XYLock();
+											temp_msg.cmd = 0;
+											resumeTaskFlag = true;
+											yaw_first_lock = false;
+											comfirm_position_lock_count = 0;
+											errorSumX = 0;
+											errorSumY = 0;
+											last_error_x=0;
+											last_error_y=0;
+										}
+										else
+										{
+											Attitude_Control_set_YawLock();
+											Position_Control_set_ZLock();
+											Position_Control_set_XYLock();
+										}
+									}
+								}
+							} 
+							else 
+							{
+								Attitude_Control_set_YawLock();
+								Position_Control_set_XYLock();
+								Position_Control_set_ZLock();
+							}
+							  break;
+						}
+						case 12: {	//无人机逆时针旋转
+							Position_Control_set_XYLock();
+							Position_Control_set_ZLock();
+						//	Attitude_Control_set_Target_YawRelative(temp_msg.params[0]);
+							double yawTrackErr;
+							Attitude_Control_get_YawTrackErr(&yawTrackErr);
+							if( yawTrackErr < 0.01 ) {
+								temp_msg.cmd = 0;
+								resumeTaskFlag = true;
+							}
+							break;
+						}
+						case 13: {	//无人机顺时针旋转
+							Position_Control_set_XYLock();
+							Position_Control_set_ZLock();
+					//		Attitude_Control_set_Target_YawRelative(-temp_msg.params[0]);
+							double yawTrackErr;
+							Attitude_Control_get_YawTrackErr(&yawTrackErr);
+							if( yawTrackErr < 0.01 ) {
+								temp_msg.cmd = 0;
+								resumeTaskFlag = true;
+							}
+							break;
+						}
+						
+						default: {
+							Position_Control_set_ZLock();
+							Position_Control_set_XYLock();
+							Attitude_Control_set_YawLock();
+							break;
+						}
+					}
+					if(resumeTaskFlag) {
+						//vTaskResume(Block_Task_Ctrl.task_handle);
+						xEventGroupSetBits( polygonEvents , (1<<0) );
+					}
+				}
+			}
+		}
+		else
+		{	//手动飞行模式（包含定高定点控制）
+			Manual_Mode:
+			if( rc.available )
+			{				
+				/*判断退出模式*/
+					//获取飞行状态
+					bool inFlight;
+					get_is_inFlight(&inFlight);
+					if( rc.data[0] > 30 )
+					{
+						exit_mode_counter_rs = 480;
+						if( exit_mode_counter < exit_mode_counter_rs )
+							exit_mode_counter = exit_mode_counter_rs;
+					}
+					//降落后自动加锁
+					if( inFlight==false && rc.data[0]<30 )
+					{
+						if( ++exit_mode_counter >= 500 )
+						{
+							Attitude_Control_Disable();
+							return MR_OK;
+						}
+					}
+					else
+						exit_mode_counter = exit_mode_counter_rs;
+					//手势强制加锁
+					if( rc.data[0] < 10 && rc.data[1] < 10 && rc.data[2] < 10 && rc.data[3] > 90 )
+					{
+						if( ++exit_mode_Gcounter >= 50 )
+						{
+							Attitude_Control_Disable();
+							return MR_OK;
+						}
+					}
+					else
+						exit_mode_Gcounter = 0;
+				/*判断退出模式*/
+					
+				/*判断模式*/
+					uint8_t MF_mode = 0;
+					if( rc.data[4]<1.0/6*100 )
+						MF_mode = MFunc_cfg.Bt1AFunc1[0];
+					else if( rc.data[4]<2.0/6*100 )
+						MF_mode = MFunc_cfg.Bt1AFunc2[0];
+					else if( rc.data[4]<3.0/6*100 )
+						MF_mode = MFunc_cfg.Bt1AFunc3[0];
+					else if( rc.data[4]<4.0/6*100 )
+						MF_mode = MFunc_cfg.Bt1AFunc4[0];
+					else if( rc.data[4]<5.0/6*100 )
+						MF_mode = MFunc_cfg.Bt1AFunc5[0];
+					else if( rc.data[4]<6.0/6*100 )
+						MF_mode = MFunc_cfg.Bt1AFunc6[0];
+				/*判断模式*/
+					
+					if(polygonmode.control == 0) {
+						MF_mode = 2;
+					} else if(polygonmode.control == 1){
+						MF_mode = 1;
+					}
+				
+				//切换定高定点
+				if( MF_mode==2 )
+					Position_Control_Enable();
+				else if( MF_mode==1 )
+					Position_Control_Disable();
+				bool pos_ena;
+				is_Position_Control_Enabled(&pos_ena);
+					
+				//油门杆控制垂直速度
+				if( in_symmetry_range_mid( rc.data[0] , 50 , 5 ) )
+					Position_Control_set_ZLock();
+				else
+				{
+//					double thr_stick = remove_deadband( rc.data[0] - 50.0 , 5.0 );
+//					if( thr_stick > 0 )
+//						thr_stick *= getPosCtrlCfg()->maxVelUp[0] / 50;
+//					else
+//						thr_stick *= getPosCtrlCfg()->maxVelDown[0] / 50;
+//					Position_Control_set_TargetVelocityZ(thr_stick);
+					double thr_stick = remove_deadband( rc.data[0] - 50.0 , 5.0 );
+					if( thr_stick > 0 )
+					{
+						bool lockH = false;
+						if( maxHeight > 20 )
+						{
+							double homeZ = 0;
+							getHomeLocalZ( &homeZ, 0, 0.01 );
+							vector3<double> position;
+							get_Position_Ctrl(&position);
+							double heightAboveGround = position.z - homeZ;
+							
+							if( heightAboveGround > (maxHeight+100) )
+								lockH = true;
+						}
+						if( lockH )
+							Position_Control_set_ZLock();
+						else
+						{
+							thr_stick *= getPosCtrlCfg()->maxVelUp[0] / 50;
+							Position_Control_set_TargetVelocityZ(thr_stick);
+						}
+					}
+					else
+					{
+						thr_stick *= getPosCtrlCfg()->maxVelDown[0] / 50;
+						Position_Control_set_TargetVelocityZ(thr_stick);
+					}					
+				}
+				
+				if( pos_ena )
+				{
+					//上报模式状态
+					setCurrentFlyMode(AFunc_PosHold);
+					
+					//俯仰横滚杆控水平速度
+					if( in_symmetry_range_mid( rc.data[3] , 50 , 5 ) && in_symmetry_range_mid( rc.data[2] , 50 , 5 ) )
+						Position_Control_set_XYLock();
+					else
+					{
+						double RPCtrlScale = atan2( getPosCtrlCfg()->maxAccXY[0] / 50.0, GravityAcc );
+						double XYCtrlScale = getPosCtrlCfg()->maxVelXY[0] / 50.0;						
+						double roll_sitck_d = remove_deadband( rc.data[3] - 50.0, 5.0 );
+						double pitch_sitck_d = remove_deadband( rc.data[2] - 50.0, 5.0 );
+						vector3<double> velocityFLU;
+						get_VelocityFLU_Ctrl(&velocityFLU);
+						double vel_stick_err_pitch = velocityFLU.x/XYCtrlScale - pitch_sitck_d;
+						double vel_stick_err_roll = velocityFLU.y/XYCtrlScale - -roll_sitck_d;
+						Position_Control_set_TargetVelocityBodyHeadingXY_AngleLimit( \
+							pitch_sitck_d * XYCtrlScale ,\
+							-roll_sitck_d * XYCtrlScale , \
+							fabs( vel_stick_err_roll  )*RPCtrlScale, \
+							fabs( vel_stick_err_pitch )*RPCtrlScale \
+						);
+					}
+				}
+				else
+				{
+					//上报模式状态
+					setCurrentFlyMode(AFunc_AltHold);
+					
+					//补偿风力扰动
+					vector3<double> WindDisturbance;
+					get_WindDisturbance( &WindDisturbance );
+					Quaternion attitude;
+					get_Attitude_quat(&attitude);
+					double yaw = attitude.getYaw();		
+					double sin_Yaw, cos_Yaw;
+					fast_sin_cos( yaw, &sin_Yaw, &cos_Yaw );
+					double WindDisturbance_Bodyheading_x = ENU2BodyHeading_x( WindDisturbance.x , WindDisturbance.y , sin_Yaw , cos_Yaw );
+					double WindDisturbance_Bodyheading_y = ENU2BodyHeading_y( WindDisturbance.x , WindDisturbance.y , sin_Yaw , cos_Yaw );
+					//俯仰横滚杆控俯仰横滚
+					double RPCtrlScale = degree2rad( getAttCtrlCfg()->maxLean[0] / 50.0 );
+	//				Attitude_Control_set_Target_RollPitch( 
+	//					( rc.data[3] - 50 )*RPCtrlScale - atan2(-WindDisturbance_Bodyheading_y , GravityAcc ),
+	//					( rc.data[2] - 50 )*RPCtrlScale - atan2( WindDisturbance_Bodyheading_x , GravityAcc ) 
+	//				);
+					Attitude_Control_set_Target_RollPitch( 
+						( rc.data[3] - 50 )*RPCtrlScale,
+						( rc.data[2] - 50 )*RPCtrlScale
+					);
+				}
+				
+				//偏航杆在中间锁偏航
+				//不在中间控制偏航速度
+				double YCtrlScale = degree2rad( getAttCtrlCfg()->maxYSp[0] / 50.0 );
+				if( in_symmetry_range_mid( rc.data[1] , 50 , 5 ) )
+					Attitude_Control_set_YawLock();
+				else
+					Attitude_Control_set_Target_YawRate( ( 50 - rc.data[1] )*YCtrlScale );
+			}
+			else
+			{
+				last_SfRTL = true;
+				//无遥控信号进入安全模式
+				enter_MSafe();
+				/*判断退出模式*/
+					bool inFlight;
+					get_is_inFlight(&inFlight);
+					if( inFlight==false )
+					{
+						Attitude_Control_Disable();
+						return MR_OK;
+					}
+				/*判断退出模式*/
+				
+			}
+		}
+	}
+	return MR_OK;
+}
