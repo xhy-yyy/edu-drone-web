@@ -1519,23 +1519,23 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 						}
 						case 14: {		//空中翻滚（0x29 PZStudio_Flip，默认 1=后空翻 / 2=前空翻 / 3=左空翻 / 4=右空翻）
 							// =========================================================================
-							// 轻量化空心杯/微型四轴后空翻核心调参区（v2：强化弹起 + 机体系纯陀螺高速翻滚 + 倒扣低油门防砸地）
+							// 轻量化空心杯/微型四轴后空翻核心调参区（v3 抗掉高优化版：强弹起拉高 + 1220°/s快翻 + 深倒扣极低油门 + 闭环止坠强托）
 							// =========================================================================
-							const double FLIP_BOOST_TIME_S    = 0.24;               // 阶段1：强力弹起拉高时间 (s)
-							const double FLIP_BOOST_VELZ_CMS  = 170.0;              // 阶段1：提前切入翻滚的上升速度阈值 (cm/s)
-							const double FLIP_BOOST_THR_ADD   = 38.0;               // 阶段1：相对悬停油门的弹起增量 (%)
-							const double FLIP_SPIN_THR_UP     = 46.0;               // 阶段2正立段(0°~90°/270°~360°)：拉起满力矩转速的基础油门 (%)
-							const double FLIP_SPIN_THR_INV    = 14.0;               // 阶段2倒扣段(90°~270°)：极低油门减少向地推力 (%)
-							const double FLIP_RATE_RAD_S      = degree2rad(1000.0); // 阶段2：目标翻滚角速度 (rad/s)
-							const double FLIP_BRAKE_ANGLE_RAD = degree2rad(290.0);  // 阶段2->3：越过180°奇异点后再切回角度环刹停 (280°~305°可调)
-							const double FLIP_SPIN_MAX_S      = 0.65;               // 阶段2：满翻阶段超时保护 (s)
-							const double FLIP_RECOVER_THR_ADD = 32.0;               // 阶段3：翻正后接住下坠的强补油门增量 (%)
-							const double FLIP_RECOVER_MAX_S   = 0.38;               // 阶段3：回平阶段超时保护 (s)
-							const double FLIP_HOLD_TIME_S     = 0.35;               // 阶段4：恢复定高悬停稳机时间 (s)
+							const double FLIP_BOOST_TIME_S    = 0.34;               // 阶段1：强力弹起拉高时间 (s)，为倒扣抛物线攒足上升初速度
+							const double FLIP_BOOST_VELZ_CMS  = 250.0;              // 阶段1：提前切入翻滚的上升速度阈值 (cm/s)
+							const double FLIP_BOOST_THR_ADD   = 46.0;               // 阶段1：相对悬停油门的弹起增量 (%)
+							const double FLIP_SPIN_THR_MID    = 26.0;               // 阶段2侧立过渡段(70°~100° / 260°~290°)：中等油门维持翻滚力矩 (%)
+							const double FLIP_SPIN_THR_INV    = 8.0;                // 阶段2深倒扣段(100°~260°)：极低油门最大限度减少向下推力 (%)
+							const double FLIP_RATE_RAD_S      = degree2rad(1220.0); // 阶段2：提高翻滚角速度缩短倒扣滞空时间，显著降低自由落体掉高
+							const double FLIP_BRAKE_ANGLE_RAD = degree2rad(288.0);  // 阶段2->3：越过180°奇异点后切回角度环刹停回平
+							const double FLIP_SPIN_MAX_S      = 0.60;               // 阶段2：满翻阶段超时保护 (s)
+							const double FLIP_RECOVER_THR_ADD = 44.0;               // 阶段3：翻正后提前强力补油门彻底刹住下坠速度 (%)
+							const double FLIP_RECOVER_MAX_S   = 0.45;               // 阶段3：回平+止坠阶段超时保护 (s)
+							const double FLIP_HOLD_TIME_S     = 0.28;               // 阶段4：恢复定高悬停稳机时间 (s)
 							const double FLIP_RETURN_MAX_S    = 2.80;               // 阶段5：自动飞回空翻前坐标点超时保护 (s)
-							const double FLIP_HARD_TIMEOUT_S  = 1.40;               // 翻滚动作硬超时兜底 (s)
+							const double FLIP_HARD_TIMEOUT_S  = 1.45;               // 翻滚动作硬超时兜底 (s)
 
-							// 硬超时安全兜底：翻滚阶段 1~3 超过 1.40s 立即退出翻滚恢复自稳与保护
+							// 硬超时安全兜底：翻滚阶段 1~3 超过 1.45s 立即退出翻滚恢复自稳与保护
 							if( flip_stage >= 1 && flip_stage <= 3 && flip_total_time.get_pass_time() > FLIP_HARD_TIMEOUT_S )
 							{
 								Attitude_Control_set_FlipMode(false);
@@ -1571,7 +1571,7 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 									else
 										flip_hover_thr = 50.0;
 
-									// 记录空翻前的三维悬停点坐标（用于阶段 5 翻完自动归位）
+									// 记录空翻前的三维悬停点坐标（用于阶段 3 防过冲与阶段 5 翻完自动归位）
 									flip_origin_pos.zero();
 									flip_origin_valid = get_Position_Ctrl(&flip_origin_pos, 0.02);
 
@@ -1587,22 +1587,26 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 									flip_stage = 1;
 									break;
 								}
-								case 1: {	// 阶段 1：水平强力弹起拉高，积累向上初速度抵消倒扣掉高
-									double boost_thr = constrain( flip_hover_thr + FLIP_BOOST_THR_ADD, 75.0, 96.0 );
+								case 1: {	// 阶段 1：水平强力弹起拉高，积累足够向上初速度使倒扣最高点落在抛物线顶点（带顶棚防撞保护）
+									double boost_thr = constrain( flip_hover_thr + FLIP_BOOST_THR_ADD, 84.0, 99.0 );
 									Attitude_Control_set_Target_RollPitch(0, 0);
 									Attitude_Control_set_YawLock();
 									Attitude_Control_set_Throttle(boost_thr);
 
 									vector3<double> velENU;
 									bool vel_ok = get_VelocityENU_Ctrl(&velENU, 0.02);
-									if( flip_stage_time.get_pass_time() >= FLIP_BOOST_TIME_S || (vel_ok && velENU.z >= FLIP_BOOST_VELZ_CMS) )
+									bool near_ceiling = false;
+									Position_Sensor boost_laser;
+									if( GetPositionSensor( 15, &boost_laser ) && boost_laser.data.available && boost_laser.data.position.z >= maxHeight - 55.0 )
+										near_ceiling = true;
+									if( near_ceiling || flip_stage_time.get_pass_time() >= FLIP_BOOST_TIME_S || (vel_ok && velENU.z >= FLIP_BOOST_VELZ_CMS) )
 									{
 										flip_stage = 2;
 										flip_stage_time = TIME::now();
 									}
 									break;
 								}
-								case 2: {	// 阶段 2：正立拉转速 + 倒扣低油门，机体系纯陀螺 1000°/s 满速翻过 180° 直达 290°
+								case 2: {	// 阶段 2：三段式油门分配（正立保升力 + 侧立给力矩 + 深倒扣极低油门），机体系纯陀螺 1220°/s 高速翻过 180°
 									// ACFly 机体系：+X前 +Y左 +Z上（右手定则：-ωy=抬头后空翻，+ωy=低头前空翻，-ωx=左翻，+ωx=右翻）
 									double target_roll_rate = 0;
 									double target_pitch_rate = 0;
@@ -1613,7 +1617,14 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 
 									Quaternion spinQ;
 									get_AirframeY_quat(&spinQ, 0.02);
-									double spin_thr = (spinQ.get_lean_angle_cosin() >= 0.0) ? FLIP_SPIN_THR_UP : FLIP_SPIN_THR_INV;
+									double spin_cos = spinQ.get_lean_angle_cosin();
+									double spin_thr;
+									if( spin_cos > 0.35 )
+										spin_thr = constrain( flip_hover_thr + 12.0, 58.0, 74.0 ); // 正立段继续提供向上升力同时保留充足力矩余量
+									else if( spin_cos >= -0.15 )
+										spin_thr = FLIP_SPIN_THR_MID;
+									else
+										spin_thr = FLIP_SPIN_THR_INV; // 深倒扣段 8% 极低油门，减少向下推力
 									Attitude_Control_set_Throttle(spin_thr);
 									Attitude_Control_set_YawLock();
 									Attitude_Control_set_Target_RollPitchRate(target_roll_rate, target_pitch_rate);
@@ -1629,25 +1640,44 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 									}
 									break;
 								}
-								case 3: {	// 阶段 3：反向刹停回平 + 机腹转正后强力补油门托住下坠
+								case 3: {	// 阶段 3：反向刹停回平 + 提前强力托举止坠（确认下坠速度刹住后再交给定高外环，防止软刹车二次掉高）
 									Attitude_Control_set_Target_RollPitch(0, 0);
 									Attitude_Control_set_YawLock();
 
 									Quaternion curQ;
 									get_AirframeY_quat(&curQ, 0.02);
 									double lean_cos = curQ.get_lean_angle_cosin();
-									// 机身转正（倾角 < ~60°）后立刻拉起高油门托住下坠，否则保持低油门完成最后刹停
-									double catch_thr = (lean_cos > 0.50)
-										? constrain( flip_hover_thr + FLIP_RECOVER_THR_ADD, 58.0, 92.0 )
-										: FLIP_SPIN_THR_INV;
+
+									vector3<double> curVel;
+									vector3<double> curPos;
+									bool vel_ok = get_VelocityENU_Ctrl(&curVel, 0.02);
+									bool pos_ok = get_Position_Ctrl(&curPos, 0.02);
+									bool above_origin = pos_ok && flip_origin_valid && (curPos.z >= flip_origin_pos.z + 10.0);
+									bool rising_fast  = vel_ok && (curVel.z >= 25.0);
+
+									// 机身转正（倾角 < ~72°, lean_cos > 0.30）后立刻拉起强补油门刹住下坠；若已高于原高度或已在上升则降回悬停油门防冲顶
+									double catch_thr;
+									if( lean_cos > 0.30 )
+									{
+										if( above_origin || rising_fast )
+											catch_thr = flip_hover_thr;
+										else
+											catch_thr = constrain( flip_hover_thr + FLIP_RECOVER_THR_ADD, 80.0, 99.0 );
+									}
+									else
+									{
+										catch_thr = FLIP_SPIN_THR_INV;
+									}
 									Attitude_Control_set_Throttle(catch_thr);
 
 									vector3<double> curRate;
 									get_AngularRate_Ctrl(&curRate, 0.02);
 									double rp_rate = safe_sqrt( curRate.x * curRate.x + curRate.y * curRate.y );
-									bool upright = (lean_cos > 0.92) && (rp_rate < degree2rad(90.0)); // 倾角 < ~23° 且角速度已刹住
+									bool upright = (lean_cos > 0.90) && (rp_rate < degree2rad(100.0)); // 倾角 < ~25° 且角速度已刹住
+									// 必须姿态回正且下坠速度已刹住 (vz >= -12cm/s 或已高于起翻点) 才退出强托阶段
+									bool z_arrested = (!vel_ok) || (curVel.z >= -12.0) || above_origin;
 
-									if( upright || flip_stage_time.get_pass_time() >= FLIP_RECOVER_MAX_S )
+									if( (upright && z_arrested) || flip_stage_time.get_pass_time() >= FLIP_RECOVER_MAX_S )
 									{
 										Attitude_Control_set_FlipMode(false);
 										Altitude_Control_Enable();
