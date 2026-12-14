@@ -943,11 +943,11 @@ export function createSimulator(state, editor, showStatus, update) {
           const dir = String(params.DIRECTION || 'back');
           const dirLabelZh = { back: '后空翻', front: '前空翻', left: '左空翻', right: '右空翻' }[dir] || '后空翻';
           const dirLabelEn = { back: 'Backflip', front: 'Frontflip', left: 'Left Flip', right: 'Right Flip' }[dir] || 'Backflip';
-          if (alt < 1.2) {
+          if (alt < 1.0) {
             showStatus(
               isZh
-                ? `[1:1模拟] 提示：当前高度 ${(alt * 100).toFixed(0)}cm 偏低，真机实验固件要求 ≥140cm 才允许${dirLabelZh}`
-                : `[1:1 Sim] Note: altitude ${(alt * 100).toFixed(0)}cm < 140cm (firmware gate)`,
+                ? `[1:1模拟] 提示：当前高度 ${(alt * 100).toFixed(0)}cm 偏低，真机建议在 ≥100cm 净空下执行${dirLabelZh}`
+                : `[1:1 Sim] Note: altitude ${(alt * 100).toFixed(0)}cm is low; recommend >=100cm clearance for ${dirLabelEn}`,
               'warning',
             );
           } else {

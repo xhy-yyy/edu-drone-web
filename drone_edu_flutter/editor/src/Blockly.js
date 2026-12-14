@@ -115,8 +115,29 @@ const droneBlockDefinitions = [
     descEn: '✦ Path: Hovers in place spinning N full turns while cycling RGB LEDs every 90°',
     inputs: [{ key: 'TURNS', labelKey: 'blockly.turnsCount', type: 'number', value: 2 }],
   },
+  {
+    id: 'flip_drone',
+    nameKey: 'blockly.flipDrone',
+    category: '特技',
+    color: '#DB2777',
+    descZh: '↻ 轨迹：强力弹起拉高后 360° 空中翻滚（后/前/左/右），回平止坠后自动飞回起翻点 · 需 03 固件与 ≥1m 净空',
+    descEn: '↻ Path: Pops up, executes a 360° flip (back/front/left/right), and auto-returns to start · requires 03 firmware',
+    inputs: [
+      {
+        key: 'DIRECTION',
+        labelKey: 'blockly.direction',
+        type: 'select',
+        value: 'back',
+        options: [
+          { value: 'back', labelKey: 'blockly.flipBack' },
+          { value: 'front', labelKey: 'blockly.flipFront' },
+          { value: 'left', labelKey: 'blockly.flipLeft' },
+          { value: 'right', labelKey: 'blockly.flipRight' },
+        ],
+      },
+    ],
+  },
   // 进阶视觉 / 定点 / 巡线 / 校准 / 外设动作（暂归入「测试中」分类，便于后续逐项联调）
-  { id: 'flip_drone', nameKey: 'blockly.flipDrone', category: '动作', testing: true, testingNoteZh: '测试中（0x29）：需刷入「06_后空翻实验固件」，起飞离地后即可触发（无高度/电压硬拦截，建议在安全高度并满电测试）；原厂固件将忽略此指令，3D 模拟可直接预览翻滚', testingNoteEn: 'Testing (0x29): requires experimental backflip firmware while airborne; stock firmware ignores it; 3D sim previews the flip directly', color: '#DB2777', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: 'back', options: [{ value: 'back', labelKey: 'blockly.flipBack' }, { value: 'front', labelKey: 'blockly.flipFront' }, { value: 'left', labelKey: 'blockly.flipLeft' }, { value: 'right', labelKey: 'blockly.flipRight' }] }] },
   { id: 'fixed_point_current_tag_height', nameKey: 'blockly.fixedPointCurrentTagHeight', category: '动作', testing: true, testingNoteZh: '测试中：需下视 OpenMV 识别标签，且固件超时已注释、无标签会持续悬停', testingNoteEn: 'Testing: requires OpenMV tag detection; firmware timeout is disabled', color: '#4CAF50', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100 }] },
   { id: 'fixed_point_current_position_height', nameKey: 'blockly.fixedPointCurrentPositionHeight', category: '动作', testing: true, testingNoteZh: '测试中：固件限高判断变量有偏差且仅 ±15cm/s，待真机实测调整', testingNoteEn: 'Testing: firmware height check needs verification on hardware', color: '#4CAF50', inputs: [{ key: 'HEIGHT', labelKey: 'blockly.height', type: 'number', value: 100.0 }] },
   { id: 'line_following_flight', nameKey: 'blockly.lineFollowingFlight', category: '动作', testing: true, testingNoteZh: '测试中：固件循线误读 msg.params 而非 sdi_msg 且忽略方向参数，需 OpenMV 与固件修正', testingNoteEn: 'Testing: firmware line-following reads wrong msg buffer and ignores direction', color: '#4CAF50', inputs: [{ key: 'DIRECTION', labelKey: 'blockly.direction', type: 'select', value: '01', options: [{ value: '01', labelKey: 'blockly.front' }, { value: '02', labelKey: 'blockly.back' }, { value: '03', labelKey: 'blockly.left' }, { value: '04', labelKey: 'blockly.right' }] }] },

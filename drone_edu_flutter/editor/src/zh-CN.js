@@ -197,7 +197,7 @@ export default {
     stuntHelix: '螺旋盘旋',
     stuntDiamond: '空中菱形',
     stuntSpinShow: '炫彩陀螺秀',
-    flipDrone: '空中翻滚 (0x29)',
+    flipDrone: '空中翻滚',
     flipBack: '后空翻',
     flipFront: '前空翻',
     flipLeft: '左空翻',

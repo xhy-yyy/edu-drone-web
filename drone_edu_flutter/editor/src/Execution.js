@@ -684,14 +684,14 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
             waiter.resolve();
           }, 15000);
         } else if (blockId === 'flip_drone') {
-          showStatus('飞控已收到翻滚指令(0x29 0x00)，等待翻滚与回平完成(0x01)...', 'info');
+          showStatus('飞控已收到翻滚指令(0x29 0x00)，等待翻滚与回原点完成(0x01)...', 'info');
           stage2Timer = setTimeout(() => {
             if (!responseWaitQueue.has(currentId)) return;
             const waiter = responseWaitQueue.get(currentId);
             waiter.reject(
-              new Error('未收到翻滚完成信号(0x29 0x01)：请确认飞控已刷入后空翻实验固件且已起飞离地'),
+              new Error('未收到翻滚完成信号(0x29 0x01)：请确认飞控已刷入 03 特技固件且已起飞离地'),
             );
-          }, 5000);
+          }, 7500);
         } else if (blockId === 'stunt_action') {
           const maxWaitMs = Math.max(15000, (Number(params?.EST_MS) || 8000) + 12000);
           stage2Timer = setTimeout(() => {
@@ -1758,7 +1758,12 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     const logDescription = `Command: ${t(blockDef.nameKey)}, Params: ${JSON.stringify(params || {})}`;
     const settingDescription = `Setting: ${t(blockDef.nameKey)}, Params: ${JSON.stringify(params || {})}`;
 
-    if (blockDef.category === '动作' || blockDef.id === 'wait' || blockDef.id === 'drone_qr_code_calibration') {
+    if (
+      blockDef.category === '动作' ||
+      blockDef.category === '特技' ||
+      blockDef.id === 'wait' ||
+      blockDef.id === 'drone_qr_code_calibration'
+    ) {
       const prevPose = { ...realPose };
       const prevFlight = { ...flightStatus };
       const posePlan = blockId !== 'wait' ? planRealPose(blockId, params) : null;

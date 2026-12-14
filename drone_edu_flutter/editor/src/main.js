@@ -334,14 +334,19 @@ function mount(container, onEvent, platform = {}) {
           }
         } else if (cur.type === 'drone_land_drone' || cur.type === 'drone_emergency_stop') {
           seenLand = true;
-        } else if (cur.type === 'drone_fly_direction' || cur.type === 'drone_rotate_drone') {
+        } else if (
+          cur.type === 'drone_fly_direction' ||
+          cur.type === 'drone_rotate_drone' ||
+          cur.type === 'drone_flip_drone' ||
+          cur.type.startsWith('drone_stunt_')
+        ) {
           if (!seenTakeoff && !warnedMoveBeforeTakeoff) {
             warnedMoveBeforeTakeoff = true;
             issues.push({
               severity: 'warning',
               message: isZh
-                ? '移动/旋转积木之前未检测到「起飞」积木，真机需先起飞'
-                : 'Move/Rotate appears before any "Take Off" block.',
+                ? '移动/旋转/特技积木之前未检测到「起飞」积木，真机需先起飞'
+                : 'Move/Rotate/Stunt appears before any "Take Off" block.',
             });
           }
           if (cur.type === 'drone_fly_direction') {
