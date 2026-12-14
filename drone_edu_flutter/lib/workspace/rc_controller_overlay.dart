@@ -315,8 +315,11 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
 
         final gimbalWellSize = compact ? 84.0 : 104.0;
 
-        return Align(
-          alignment: Alignment.bottomCenter,
+        return Focus(
+          canRequestFocus: false,
+          descendantsAreFocusable: false,
+          child: Align(
+            alignment: Alignment.bottomCenter,
           child: Padding(
             padding: EdgeInsets.fromLTRB(
               compact ? 8 : 16,
@@ -638,6 +641,7 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
               ),
             ),
           ),
+        ),
         );
       },
     );

@@ -58,40 +58,56 @@ class DroneEduApp extends StatelessWidget {
   final Stream<String>? orientationStream;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'EDU 小飞机',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF0284C7),
-        primary: const Color(0xFF0EA5E9),
-        secondary: const Color(0xFF14B8A6),
-        error: const Color(0xFFEF4444),
-        surface: const Color(0xFFF0F9FF),
-      ),
-      useMaterial3: true,
-      scaffoldBackgroundColor: Colors.transparent,
-      textTheme: const TextTheme(
-        titleLarge: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.2,
-          color: Color(0xFF0F2942),
+  Widget build(BuildContext context) {
+    final isWindows =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+    final primaryFont = isWindows ? 'Microsoft YaHei UI' : null;
+    const fontFallback = <String>[
+      'Microsoft YaHei UI',
+      'Microsoft YaHei',
+      'PingFang SC',
+      'Hiragino Sans GB',
+      'Noto Sans CJK SC',
+      'Noto Sans SC',
+      'sans-serif',
+    ];
+    return MaterialApp(
+      title: 'EDU 小飞机',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        fontFamily: primaryFont,
+        fontFamilyFallback: fontFallback,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF0284C7),
+          primary: const Color(0xFF0284C7),
+          secondary: const Color(0xFF14B8A6),
+          error: const Color(0xFFDC2626),
+          surface: const Color(0xFFF0F9FF),
         ),
-        titleMedium: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w800,
-          color: Color(0xFF0F2942),
+        useMaterial3: true,
+        scaffoldBackgroundColor: Colors.transparent,
+        textTheme: const TextTheme(
+          titleLarge: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+            color: Color(0xFF0F2942),
+          ),
+          titleMedium: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF0F2942),
+          ),
+          bodyMedium: TextStyle(fontSize: 13, color: Color(0xFF334155)),
+          bodySmall: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
         ),
-        bodyMedium: TextStyle(fontSize: 13, color: Color(0xFF334155)),
-        bodySmall: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
       ),
-    ),
-    home: WorkspacePage(
-      editorBuilder: editorBuilder,
-      orientationStream: orientationStream,
-    ),
-  );
+      home: WorkspacePage(
+        editorBuilder: editorBuilder,
+        orientationStream: orientationStream,
+      ),
+    );
+  }
 }
 
 class WorkspacePage extends StatefulWidget {
@@ -349,77 +365,55 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   .clamp(290.0, 410.0);
 
               return Dialog(
-                backgroundColor: const Color(0xFFF8FCFF),
-                insetPadding: EdgeInsets.all(tight ? 10 : 24),
+                backgroundColor: Colors.white,
+                insetPadding: EdgeInsets.all(tight ? 12 : 24),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
                 ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: modalW),
                   child: SingleChildScrollView(
-                    padding: EdgeInsets.all(tight ? 14 : 20),
+                    padding: EdgeInsets.all(tight ? 16 : 20),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFEF3C7),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(
-                                Icons.lock_rounded,
-                                size: 20,
-                                color: Color(0xFFD97706),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    text('输入设备连接密码', 'Enter Device PIN'),
-                                    style: const TextStyle(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: Color(0xFF0F2942),
-                                    ),
-                                  ),
-                                  Text(
-                                    prompt.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      color: Color(0xFF64748B),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                        Text(
+                          text('设备连接密码', 'Device Password'),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                          ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 2),
+                        Text(
+                          prompt.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
                         Text(
                           prompt.reason == 'changed'
                               ? text(
-                                  '该飞机的连接密码已被修改，请输入新密码继续控制：',
+                                  '该飞机的连接密码已被修改，请输入新密码继续：',
                                   'This drone PIN was changed. Enter the new PIN:',
                                 )
                               : text(
-                                  '该飞机已开启防蹭连保护，请输入 4–6 位数字密码（验证通过后本机将自动记住）：',
-                                  'This drone is password-protected. Enter the 4–6 digit PIN:',
+                                  '请输入 4–6 位数字密码（通过后本机自动记住）：',
+                                  'Enter the 4–6 digit PIN for this drone:',
                                 ),
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: Color(0xFF334155),
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         TextField(
                           controller: pinCtrl,
                           autofocus: true,
@@ -429,43 +423,68 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           enabled: !submitting,
                           onSubmitted: (_) => submit(),
                           decoration: InputDecoration(
+                            isDense: true,
                             counterText: '',
                             hintText: text('输入 4–6 位数字密码', '4–6 digit PIN'),
-                            prefixIcon: const Icon(Icons.key_rounded, size: 18),
                             filled: true,
-                            fillColor: Colors.white,
+                            fillColor: const Color(0xFFF8FAFC),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 11,
+                            ),
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(8),
                               borderSide: const BorderSide(
-                                color: Color(0xFFBAE6FD),
+                                color: Color(0xFFCBD5E1),
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: const BorderSide(
+                                color: Color(0xFFCBD5E1),
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: const BorderSide(
+                                color: Color(0xFF0284C7),
+                                width: 1.4,
                               ),
                             ),
                             errorText: errorMsg,
                           ),
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 16),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            TextButton(
+                            OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF475569),
+                                side: const BorderSide(
+                                  color: Color(0xFFCBD5E1),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
                               onPressed: submitting
                                   ? null
                                   : () => Navigator.of(dialogCtx).pop(),
                               child: Text(
-                                text('取消并断开', 'Cancel & Disconnect'),
-                                style: const TextStyle(color: Color(0xFF64748B)),
+                                text('取消并断开', 'Cancel'),
                               ),
                             ),
                             const SizedBox(width: 8),
-                            FilledButton.icon(
+                            FilledButton(
                               style: FilledButton.styleFrom(
                                 backgroundColor: const Color(0xFF0284C7),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                               ),
                               onPressed: submitting ? null : submit,
-                              icon: submitting
+                              child: submitting
                                   ? const SizedBox(
                                       width: 14,
                                       height: 14,
@@ -474,8 +493,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                                         color: Colors.white,
                                       ),
                                     )
-                                  : const Icon(Icons.lock_open_rounded, size: 16),
-                              label: Text(text('验证解锁', 'Unlock')),
+                                  : Text(text('验证解锁', 'Unlock')),
                             ),
                           ],
                         ),
@@ -617,11 +635,90 @@ class _WorkspacePageState extends State<WorkspacePage> {
                 }
               }
 
+              InputDecoration flatField({
+                String? hintText,
+                String? prefixText,
+                Widget? suffixIcon,
+              }) => InputDecoration(
+                isDense: true,
+                counterText: '',
+                hintText: hintText,
+                hintStyle: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF94A3B8),
+                ),
+                prefixText: prefixText,
+                prefixStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF475569),
+                ),
+                suffixIcon: suffixIcon,
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 10,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                ),
+                disabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(
+                    color: Color(0xFF0284C7),
+                    width: 1.4,
+                  ),
+                ),
+              );
+
+              final primaryBtnStyle = FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF0284C7),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              );
+              final secondaryBtnStyle = OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF334155),
+                side: const BorderSide(color: Color(0xFFCBD5E1)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              );
+
               return Dialog(
-                backgroundColor: const Color(0xFFF8FCFF),
+                backgroundColor: Colors.white,
                 insetPadding: EdgeInsets.all(tight ? 10 : 20),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
                 ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -634,42 +731,30 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     children: [
                       Padding(
                         padding: EdgeInsets.fromLTRB(
-                          tight ? 14 : 18,
+                          tight ? 16 : 20,
                           tight ? 12 : 16,
-                          tight ? 10 : 12,
-                          8,
+                          tight ? 8 : 12,
+                          12,
                         ),
                         child: Row(
                           children: [
-                            Container(
-                              padding: const EdgeInsets.all(7),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE0F2FE),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Icon(
-                                Icons.shield_outlined,
-                                size: 19,
-                                color: Color(0xFF0284C7),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    text('设备密码与改名', 'Device Security & Name'),
+                                    text('设备名称与密码', 'Device Settings'),
                                     style: const TextStyle(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: Color(0xFF0F2942),
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF0F172A),
                                     ),
                                   ),
+                                  const SizedBox(height: 2),
                                   Text(
                                     rawName,
                                     style: const TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       color: Color(0xFF64748B),
                                     ),
                                   ),
@@ -680,338 +765,322 @@ class _WorkspacePageState extends State<WorkspacePage> {
                               onPressed: working
                                   ? null
                                   : () => Navigator.of(dialogCtx).pop(),
-                              icon: const Icon(Icons.close_rounded, size: 20),
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 20,
+                                color: Color(0xFF64748B),
+                              ),
                             ),
                           ],
                         ),
                       ),
-                      const Divider(height: 1, color: Color(0xFFE0F2FE)),
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
                       Flexible(
                         child: SingleChildScrollView(
-                          padding: EdgeInsets.all(tight ? 12 : 16),
+                          padding: EdgeInsets.all(tight ? 16 : 20),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               if (feedbackMsg != null)
                                 Container(
-                                  margin: const EdgeInsets.only(bottom: 12),
+                                  margin: const EdgeInsets.only(bottom: 14),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
+                                    horizontal: 12,
+                                    vertical: 9,
                                   ),
                                   decoration: BoxDecoration(
                                     color: feedbackError
                                         ? const Color(0xFFFEF2F2)
-                                        : const Color(0xFFECFDF5),
-                                    borderRadius: BorderRadius.circular(10),
+                                        : const Color(0xFFF0FDF4),
+                                    borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
                                       color: feedbackError
-                                          ? const Color(0xFFFCA5A5)
-                                          : const Color(0xFF6EE7B7),
+                                          ? const Color(0xFFFECACA)
+                                          : const Color(0xFFBBF7D0),
                                     ),
                                   ),
                                   child: Text(
                                     feedbackMsg!,
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
                                       color: feedbackError
-                                          ? const Color(0xFFDC2626)
-                                          : const Color(0xFF047857),
+                                          ? const Color(0xFFB91C1C)
+                                          : const Color(0xFF15803D),
                                     ),
                                   ),
                                 ),
                               // Section 1: Device Name
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: const Color(0xFFE0F2FE),
-                                  ),
+                              Text(
+                                text('设备名称', 'Device Name'),
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF0F172A),
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    Text(
-                                      text('1. 自定义设备名称', '1. Custom Device Name'),
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xFF0F2942),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    TextField(
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                text('本机备注名（支持中文）', 'Local Nickname'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
                                       controller: aliasCtrl,
                                       maxLength: 20,
                                       enabled: !working,
-                                      decoration: InputDecoration(
-                                        isDense: true,
-                                        counterText: '',
-                                        labelText: text(
-                                          '本机备注名（支持中文，如：1号教学机）',
-                                          'Local nickname (e.g. Drone #1)',
-                                        ),
-                                        suffixIcon: TextButton(
-                                          onPressed:
-                                              working ? null : saveLocalAlias,
-                                          child: Text(text('保存', 'Save')),
-                                        ),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
+                                      decoration: flatField(
+                                        hintText: text('如：1号教学机', 'e.g. Drone #1'),
                                       ),
                                     ),
-                                    const SizedBox(height: 10),
-                                    TextField(
-                                      controller: bleSuffixCtrl,
-                                      maxLength: 11,
-                                      enabled: !working && curSec.supported,
-                                      decoration: InputDecoration(
-                                        isDense: true,
-                                        counterText: '',
-                                        prefixText: 'PZ-',
-                                        prefixStyle: const TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xFF0284C7),
-                                        ),
-                                        labelText: text(
-                                          '飞机蓝牙广播名（所有设备搜到都生效，1–11位英文/数字）',
-                                          'Drone BLE Broadcast Name (1–11 ASCII)',
-                                        ),
-                                        hintText: 'MyDrone01',
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    if (!curSec.supported)
-                                      Text(
-                                        text(
-                                          '当前为原厂固件，仅支持修改本机备注名；刷入实验固件即可修改飞机永久蓝牙广播名与密码。',
-                                          'Stock firmware detected: local alias works now; flash experimental firmware for on-drone BLE rename & PIN.',
-                                        ),
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
-                                          color: Color(0xFF64748B),
-                                        ),
-                                      )
-                                    else
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 6,
-                                        children: [
-                                          FilledButton.tonalIcon(
-                                            style: FilledButton.styleFrom(
-                                              backgroundColor:
-                                                  const Color(0xFFE0F2FE),
-                                              foregroundColor:
-                                                  const Color(0xFF0369A1),
-                                            ),
-                                            onPressed: working
-                                                ? null
-                                                : () => saveBroadcastName(),
-                                            icon: const Icon(
-                                              Icons.edit_rounded,
-                                              size: 16,
-                                            ),
-                                            label: Text(
-                                              text(
-                                                '写入飞机蓝牙名',
-                                                'Write BLE Name',
-                                              ),
-                                            ),
-                                          ),
-                                          OutlinedButton(
-                                            onPressed: working
-                                                ? null
-                                                : () => saveBroadcastName(
-                                                    restoreDefault: true,
-                                                  ),
-                                            child: Text(
-                                              text(
-                                                '恢复出厂名',
-                                                'Restore Default',
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                  ],
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton(
+                                    style: secondaryBtnStyle,
+                                    onPressed: working ? null : saveLocalAlias,
+                                    child: Text(text('保存', 'Save')),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                text(
+                                  '蓝牙广播名（所有设备可见，1–11 位英文或数字）',
+                                  'BLE Broadcast Name (1–11 ASCII)',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFF475569),
                                 ),
                               ),
-                              const SizedBox(height: 12),
-                              // Section 2: Anti-Hijack Password
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: curSec.pinSet
-                                        ? const Color(0xFF6EE7B7)
-                                        : const Color(0xFFE0F2FE),
-                                  ),
+                              const SizedBox(height: 5),
+                              TextField(
+                                controller: bleSuffixCtrl,
+                                maxLength: 11,
+                                enabled: !working && curSec.supported,
+                                decoration: flatField(
+                                  prefixText: 'PZ-',
+                                  hintText: 'MyDrone01',
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                              ),
+                              const SizedBox(height: 10),
+                              if (!curSec.supported)
+                                Text(
+                                  text(
+                                    '当前固件仅支持本机备注名；刷入实验固件后可写入永久蓝牙名与密码。',
+                                    'Stock firmware detected: local alias only. Flash experimental firmware for BLE rename & PIN.',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                )
+                              else
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
                                   children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            text(
-                                              '2. 防蹭连访问密码（4–6 位数字）',
-                                              '2. Connection Password (4–6 digits)',
-                                            ),
-                                            style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w800,
-                                              color: Color(0xFF0F2942),
-                                            ),
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: curSec.pinSet
-                                                ? const Color(0xFFECFDF5)
-                                                : const Color(0xFFF1F5F9),
-                                            borderRadius: BorderRadius.circular(
-                                              999,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            curSec.pinSet
-                                                ? text('已加密', 'Protected')
-                                                : text('未设密码', 'Open'),
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                              color: curSec.pinSet
-                                                  ? const Color(0xFF047857)
-                                                  : const Color(0xFF64748B),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: TextField(
-                                            controller: pinCtrl,
-                                            obscureText: true,
-                                            keyboardType: TextInputType.number,
-                                            maxLength: 6,
-                                            enabled:
-                                                !working && curSec.supported,
-                                            decoration: InputDecoration(
-                                              isDense: true,
-                                              counterText: '',
-                                              labelText: text(
-                                                curSec.pinSet
-                                                    ? '新密码（4–6位）'
-                                                    : '设置密码（4–6位）',
-                                                'New PIN (4–6)',
-                                              ),
-                                              border: OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: TextField(
-                                            controller: pinConfirmCtrl,
-                                            obscureText: true,
-                                            keyboardType: TextInputType.number,
-                                            maxLength: 6,
-                                            enabled:
-                                                !working && curSec.supported,
-                                            decoration: InputDecoration(
-                                              isDense: true,
-                                              counterText: '',
-                                              labelText: text(
-                                                '确认密码',
-                                                'Confirm PIN',
-                                              ),
-                                              border: OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 6,
-                                      children: [
-                                        FilledButton.icon(
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor:
-                                                const Color(0xFF0284C7),
-                                          ),
-                                          onPressed:
-                                              working || !curSec.supported
-                                              ? null
-                                              : () => savePin(),
-                                          icon: const Icon(
-                                            Icons.lock_outline_rounded,
-                                            size: 16,
-                                          ),
-                                          label: Text(
-                                            curSec.pinSet
-                                                ? text('修改密码', 'Update PIN')
-                                                : text('开启密码保护', 'Enable PIN'),
-                                          ),
-                                        ),
-                                        if (curSec.pinSet && curSec.supported)
-                                          OutlinedButton.icon(
-                                            style: OutlinedButton.styleFrom(
-                                              foregroundColor:
-                                                  const Color(0xFFDC2626),
-                                              side: const BorderSide(
-                                                color: Color(0xFFFCA5A5),
-                                              ),
-                                            ),
-                                            onPressed: working
-                                                ? null
-                                                : () => savePin(clear: true),
-                                            icon: const Icon(
-                                              Icons.lock_open_rounded,
-                                              size: 16,
-                                            ),
-                                            label: Text(
-                                              text('清除密码', 'Remove PIN'),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      text(
-                                        '说明：密码保存在飞机内，本机将自动记住免重复输入；其他手机/电脑连接时必须先输密码才能控制。若忘记密码，可将未解锁飞机倒扣翻面并在密码框输入 10 个 0 一键重置，或在 ACFly 地面站把 BleSec_PinSet 设为 0。',
-                                        'PIN is stored in the drone. This device remembers it; other devices must enter the PIN. If forgotten, flip the disarmed drone upside-down and enter ten 0s in the PIN box to reset, or set BleSec_PinSet = 0 in ACFly Ground Station.',
+                                    FilledButton(
+                                      style: primaryBtnStyle,
+                                      onPressed: working
+                                          ? null
+                                          : () => saveBroadcastName(),
+                                      child: Text(
+                                        text('写入蓝牙名', 'Write BLE Name'),
                                       ),
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: Color(0xFF64748B),
+                                    ),
+                                    OutlinedButton(
+                                      style: secondaryBtnStyle,
+                                      onPressed: working
+                                          ? null
+                                          : () => saveBroadcastName(
+                                              restoreDefault: true,
+                                            ),
+                                      child: Text(
+                                        text('恢复出厂名', 'Restore Default'),
                                       ),
                                     ),
                                   ],
+                                ),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Divider(
+                                  height: 1,
+                                  color: Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              // Section 2: Connection Password
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      text('连接密码', 'Connection Password'),
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 6,
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          color: curSec.pinSet
+                                              ? const Color(0xFF16A34A)
+                                              : const Color(0xFF94A3B8),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        curSec.pinSet
+                                            ? text('已加密', 'Protected')
+                                            : text('未设密码', 'Open'),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: curSec.pinSet
+                                              ? const Color(0xFF15803D)
+                                              : const Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          text(
+                                            curSec.pinSet
+                                                ? '新密码（4–6 位数字）'
+                                                : '密码（4–6 位数字）',
+                                            'New PIN (4–6 digits)',
+                                          ),
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                            color: Color(0xFF475569),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        TextField(
+                                          controller: pinCtrl,
+                                          obscureText: true,
+                                          keyboardType: TextInputType.number,
+                                          maxLength: 6,
+                                          enabled:
+                                              !working && curSec.supported,
+                                          decoration: flatField(
+                                            hintText: '••••',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          text('确认密码', 'Confirm PIN'),
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                            color: Color(0xFF475569),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        TextField(
+                                          controller: pinConfirmCtrl,
+                                          obscureText: true,
+                                          keyboardType: TextInputType.number,
+                                          maxLength: 6,
+                                          enabled:
+                                              !working && curSec.supported,
+                                          decoration: flatField(
+                                            hintText: '••••',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  FilledButton(
+                                    style: primaryBtnStyle,
+                                    onPressed: working || !curSec.supported
+                                        ? null
+                                        : () => savePin(),
+                                    child: Text(
+                                      curSec.pinSet
+                                          ? text('修改密码', 'Update PIN')
+                                          : text('设置密码', 'Set PIN'),
+                                    ),
+                                  ),
+                                  if (curSec.pinSet && curSec.supported)
+                                    OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: const Color(0xFFDC2626),
+                                        side: const BorderSide(
+                                          color: Color(0xFFEF4444),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 9,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        textStyle: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      onPressed: working
+                                          ? null
+                                          : () => savePin(clear: true),
+                                      child: Text(
+                                        text('清除密码', 'Remove PIN'),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                text(
+                                  '密码保存在飞控内，本机将自动记住。如忘记密码，可将未解锁飞机倒扣翻面并在解锁框输入 10 个 0 重置，或在地面站将 BleSec_PinSet 设为 0。',
+                                  'PIN is saved on the drone and remembered here. If forgotten, flip the disarmed drone upside-down and enter ten 0s, or set BleSec_PinSet = 0 in Ground Station.',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  height: 1.45,
+                                  color: Color(0xFF64748B),
                                 ),
                               ),
                             ],
@@ -5392,12 +5461,16 @@ class _WorkspacePageState extends State<WorkspacePage> {
 
                     return Column(
                       children: [
-                        SizedBox(
-                          width: double.infinity,
-                          child: _toolbar(
-                            context,
-                            compact: compactPortrait,
-                            compactLandscape: compactLandscape,
+                        Focus(
+                          canRequestFocus: false,
+                          descendantsAreFocusable: false,
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: _toolbar(
+                              context,
+                              compact: compactPortrait,
+                              compactLandscape: compactLandscape,
+                            ),
                           ),
                         ),
                         Expanded(
@@ -5597,9 +5670,13 @@ class _WorkspacePageState extends State<WorkspacePage> {
                                         height: compactPortrait
                                             ? portraitHeight
                                             : null,
-                                        child: _controlPanel(
-                                          context,
-                                          tight: tight,
+                                        child: Focus(
+                                          canRequestFocus: false,
+                                          descendantsAreFocusable: false,
+                                          child: _controlPanel(
+                                            context,
+                                            tight: tight,
+                                          ),
                                         ),
                                       ),
                                     ],
