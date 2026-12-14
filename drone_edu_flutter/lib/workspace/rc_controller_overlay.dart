@@ -25,12 +25,12 @@ class _RcSpeedGear {
 }
 
 const List<_RcSpeedGear> _kRcGears = [
-  _RcSpeedGear(labelZh: '慢', labelEn: 'Slow', maxXY: 40, maxZ: 30, maxYaw: 35),
-  _RcSpeedGear(labelZh: '中', labelEn: 'Med', maxXY: 65, maxZ: 45, maxYaw: 55),
-  _RcSpeedGear(labelZh: '快', labelEn: 'Fast', maxXY: 95, maxZ: 65, maxYaw: 75),
+  _RcSpeedGear(labelZh: '低速', labelEn: 'Low', maxXY: 40, maxZ: 30, maxYaw: 35),
+  _RcSpeedGear(labelZh: '中速', labelEn: 'Med', maxXY: 65, maxZ: 45, maxYaw: 55),
+  _RcSpeedGear(labelZh: '高速', labelEn: 'High', maxXY: 95, maxZ: 65, maxYaw: 75),
 ];
 
-/// Floating dual-stick keyboard + touch virtual RC transmitter HUD.
+/// Floating dual-stick keyboard + touch virtual RC transmitter deck.
 /// Captures WASD + Arrow keys (with simultaneous multi-key support) plus
 /// touch/mouse analog gimbals, and streams continuous 0x27 commands (~18Hz)
 /// to real drones or drives the 3D simulator offline.
@@ -51,9 +51,8 @@ class RcControllerOverlay extends StatefulWidget {
 class _RcControllerOverlayState extends State<RcControllerOverlay>
     with WidgetsBindingObserver {
   RcStickMode _stickMode = RcStickMode.mode2Us;
-  int _gearIndex = 1; // 默认中挡 (65 cm/s)
+  int _gearIndex = 1; // 默认中速 (65 cm/s)
 
-  // Held physical keyboard keys
   final Set<LogicalKeyboardKey> _heldKeys = {};
 
   // Virtual touch/mouse gimbal vectors in [-1.0, 1.0]
@@ -99,7 +98,6 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
 
   bool _isKeyDown(LogicalKeyboardKey key) => _heldKeys.contains(key);
 
-  /// Left stick vector: x (+1 right / -1 left), y (+1 up / -1 down)
   Offset get _leftStick {
     double kx = 0;
     double ky = 0;
@@ -112,7 +110,6 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
     return Offset(x, y);
   }
 
-  /// Right stick vector: x (+1 right / -1 left), y (+1 up / -1 down)
   Offset get _rightStick {
     double kx = 0;
     double ky = 0;
@@ -133,16 +130,14 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
     final double fwdNorm;
     final double upNorm;
     if (_stickMode == RcStickMode.mode2Us) {
-      // 美国手 (Mode 2): 左手 W/S=油门升降 A/D=偏航转向；右手 ↑/↓=前进后退 ←/→=左右平移
       upNorm = ls.dy;
       fwdNorm = rs.dy;
     } else {
-      // 日本手 (Mode 1): 左手 W/S=前进后退 A/D=偏航转向；右手 ↑/↓=油门升降 ←/→=左右平移
       fwdNorm = ls.dy;
       upNorm = rs.dy;
     }
-    final leftNorm = -rs.dx; // 右摇杆向左(-dx) = +left
-    final yawNorm = -ls.dx; // 左摇杆向左(-dx) = +yaw(逆时针左转)
+    final leftNorm = -rs.dx;
+    final yawNorm = -ls.dx;
 
     return (
       fwd: (fwdNorm * 100).round().clamp(-100, 100),
@@ -307,7 +302,18 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
         final rs = _rightStick;
         final isMode2 = _stickMode == RcStickMode.mode2Us;
 
-        final gimbalSize = compact ? 100.0 : 124.0;
+        final statusColor = isReal
+            ? const Color(0xFF16A34A)
+            : isConnectedLocked
+                ? const Color(0xFFD97706)
+                : const Color(0xFF64748B);
+        final statusText = isReal
+            ? _t('实机遥控', 'Live RC')
+            : isConnectedLocked
+                ? _t('已锁定 · 仿真', 'Locked · Sim')
+                : _t('3D 仿真遥控', '3D Sim RC');
+
+        final gimbalWellSize = compact ? 84.0 : 104.0;
 
         return Align(
           alignment: Alignment.bottomCenter,
@@ -319,326 +325,312 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
               compact ? 8 : 14,
             ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 740),
+              constraints: const BoxConstraints(maxWidth: 700),
               child: Material(
                 color: Colors.transparent,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xF00B1B2E),
-                    borderRadius: BorderRadius.circular(compact ? 16 : 20),
+                    color: const Color(0xF7FAFDFF),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: isReal
-                          ? const Color(0xFF38BDF8).withValues(alpha: 0.72)
-                          : const Color(0xFF64748B).withValues(alpha: 0.45),
-                      width: 1.3,
+                      color: const Color(0xFFCBD5E1),
+                      width: 1,
                     ),
-                    boxShadow: [
+                    boxShadow: const [
                       BoxShadow(
-                        color: const Color(0xFF020617).withValues(alpha: 0.42),
-                        blurRadius: 24,
-                        offset: const Offset(0, 10),
+                        color: Color(0x1E0F172A),
+                        blurRadius: 18,
+                        offset: Offset(0, 6),
                       ),
                     ],
-                  ),
-                  padding: EdgeInsets.fromLTRB(
-                    compact ? 10 : 14,
-                    compact ? 8 : 10,
-                    compact ? 10 : 14,
-                    compact ? 10 : 12,
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Header bar: Mode badge, stick mode, speed gears, telemetry, close
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isReal
-                                  ? const Color(0xFF0EA5E9).withValues(alpha: 0.22)
-                                  : isConnectedLocked
-                                      ? const Color(0xFFF59E0B)
-                                          .withValues(alpha: 0.22)
-                                      : const Color(0xFF6366F1)
-                                          .withValues(alpha: 0.24),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: isReal
-                                    ? const Color(0xFF38BDF8)
-                                    : isConnectedLocked
-                                        ? const Color(0xFFFBBF24)
-                                        : const Color(0xFF818CF8),
-                                width: 1,
+                      // Clean instrument top bar
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          compact ? 10 : 14,
+                          8,
+                          compact ? 6 : 10,
+                          8,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: statusColor,
+                                shape: BoxShape.circle,
                               ),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.sports_esports_rounded,
-                                  size: 14,
-                                  color: isReal
-                                      ? const Color(0xFF38BDF8)
-                                      : isConnectedLocked
-                                          ? const Color(0xFFFBBF24)
-                                          : const Color(0xFFA5B4FC),
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  isReal
-                                      ? _t('实机遥控 (0x27)', 'LIVE RC (0x27)')
-                                      : isConnectedLocked
-                                          ? _t('已锁定·仿真遥控', 'Locked · Sim RC')
-                                          : _t('3D 仿真遥控', '3D Sim RC'),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: isReal
-                                        ? const Color(0xFF7DD3FC)
-                                        : isConnectedLocked
-                                            ? const Color(0xFFFDE68A)
-                                            : const Color(0xFFC7D2FE),
+                            const SizedBox(width: 7),
+                            Text(
+                              statusText,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0F2942),
+                              ),
+                            ),
+                            if (isConnectedLocked &&
+                                !_c.deviceSecurity.locked) ...[
+                              const SizedBox(width: 8),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  foregroundColor: const Color(0xFFB45309),
+                                  backgroundColor: const Color(0xFFFEF3C7),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(6),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                          if (isConnectedLocked && !_c.deviceSecurity.locked) ...[
-                            const SizedBox(width: 6),
-                            InkWell(
-                              onTap: () => _c.setFlightRunLocked(false),
-                              borderRadius: BorderRadius.circular(999),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF59E0B),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
+                                onPressed: () => _c.setFlightRunLocked(false),
                                 child: Text(
                                   _t('解锁实机', 'Unlock'),
                                   style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF0F172A),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),
+                            ],
+                            const SizedBox(width: 12),
+                            _FlatSegmentedControl(
+                              labels: [
+                                _t('美国手', 'Mode 2'),
+                                _t('日本手', 'Mode 1'),
+                              ],
+                              selectedIndex: isMode2 ? 0 : 1,
+                              onChanged: (idx) {
+                                _clearAndStop();
+                                setState(() {
+                                  _stickMode = idx == 0
+                                      ? RcStickMode.mode2Us
+                                      : RcStickMode.mode1Jp;
+                                });
+                              },
                             ),
-                          ],
-                          const SizedBox(width: 8),
-                          // Stick mode toggle: 美国手 / 日本手
-                          _SegmentedMiniToggle(
-                            leftLabel: _t('美国手', 'Mode 2'),
-                            rightLabel: _t('日本手', 'Mode 1'),
-                            isLeftSelected: isMode2,
-                            onChanged: (left) {
-                              _clearAndStop();
-                              setState(() {
-                                _stickMode = left
-                                    ? RcStickMode.mode2Us
-                                    : RcStickMode.mode1Jp;
-                              });
-                            },
-                          ),
-                          const SizedBox(width: 6),
-                          // 3-gear speed selector
-                          if (!compact) _buildGearSelector(),
-                          const Spacer(),
-                          // Live compact telemetry
-                          if (!compact) ...[
-                            Text(
-                              'H ${alt.toStringAsFixed(2)}m · ${yaw.round()}°'
-                              '${volt > 0.1 ? ' · ${volt.toStringAsFixed(2)}V' : ''}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                                color: Color(0xFF94A3B8),
+                            if (!compact) ...[
+                              const SizedBox(width: 8),
+                              _FlatSegmentedControl(
+                                labels: [
+                                  for (final g in _kRcGears)
+                                    _t(g.labelZh, g.labelEn),
+                                ],
+                                selectedIndex: _gearIndex,
+                                onChanged: (idx) =>
+                                    setState(() => _gearIndex = idx),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          InkWell(
-                            onTap: () {
-                              _clearAndStop();
-                              widget.onClose();
-                            },
-                            borderRadius: BorderRadius.circular(999),
-                            child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.08),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.close_rounded,
-                                size: 16,
-                                color: Color(0xFFCBD5E1),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (compact) ...[
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            _buildGearSelector(),
+                            ],
                             const Spacer(),
-                            Text(
-                              'H ${alt.toStringAsFixed(2)}m · ${yaw.round()}°'
-                              '${volt > 0.1 ? ' · ${volt.toStringAsFixed(2)}V' : ''}',
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                                color: Color(0xFF94A3B8),
+                            if (!compact) ...[
+                              Text(
+                                '${_t('高度', 'Alt')} ${alt.toStringAsFixed(2)}m   '
+                                '${_t('航向', 'Yaw')} ${yaw.round()}°'
+                                '${volt > 0.1 ? '   ${volt.toStringAsFixed(2)}V' : ''}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(4),
+                              constraints: const BoxConstraints(
+                                minWidth: 28,
+                                minHeight: 28,
+                              ),
+                              tooltip: _t('关闭遥控器', 'Close RC'),
+                              onPressed: () {
+                                _clearAndStop();
+                                widget.onClose();
+                              },
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: Color(0xFF64748B),
                               ),
                             ),
                           ],
                         ),
-                      ],
-                      SizedBox(height: compact ? 8 : 10),
-                      // Main dual-stick + center action deck
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          // Left gimbal: WASD
-                          _VirtualGimbal(
-                            size: gimbalSize,
-                            vector: ls,
-                            topKey: 'W',
-                            bottomKey: 'S',
-                            leftKey: 'A',
-                            rightKey: 'D',
-                            topHint: isMode2 ? _t('升', 'Up') : _t('前', 'Fwd'),
-                            bottomHint: isMode2 ? _t('降', 'Dn') : _t('后', 'Bck'),
-                            leftHint: _t('左转', 'CCW'),
-                            rightHint: _t('右转', 'CW'),
-                            topActive: _isKeyDown(LogicalKeyboardKey.keyW) ||
-                                _leftTouch.dy > 0.25,
-                            bottomActive: _isKeyDown(LogicalKeyboardKey.keyS) ||
-                                _leftTouch.dy < -0.25,
-                            leftActive: _isKeyDown(LogicalKeyboardKey.keyA) ||
-                                _leftTouch.dx < -0.25,
-                            rightActive: _isKeyDown(LogicalKeyboardKey.keyD) ||
-                                _leftTouch.dx > 0.25,
-                            onChanged: (v) {
-                              setState(() => _leftTouch = v);
-                              _tickStream(immediate: true);
-                            },
-                            onReleased: () {
-                              setState(() => _leftTouch = Offset.zero);
-                              _tickStream(immediate: true);
-                            },
+                      ),
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                      if (compact)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                          child: Row(
+                            children: [
+                              _FlatSegmentedControl(
+                                labels: [
+                                  for (final g in _kRcGears)
+                                    _t(g.labelZh, g.labelEn),
+                                ],
+                                selectedIndex: _gearIndex,
+                                onChanged: (idx) =>
+                                    setState(() => _gearIndex = idx),
+                              ),
+                              const Spacer(),
+                              Text(
+                                '${alt.toStringAsFixed(2)}m · ${yaw.round()}°'
+                                '${volt > 0.1 ? ' · ${volt.toStringAsFixed(2)}V' : ''}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                            ],
                           ),
-                          SizedBox(width: compact ? 8 : 14),
-                          // Center action buttons & hint
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Wrap(
-                                  alignment: WrapAlignment.center,
-                                  spacing: compact ? 6 : 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    _RcActionPill(
-                                      icon: Icons.flight_takeoff_rounded,
-                                      label: _t('起飞', 'Takeoff'),
-                                      shortcut: 'Space',
-                                      color: const Color(0xFF0EA5E9),
-                                      compact: compact,
-                                      onTap: () =>
-                                          _c.triggerRcAction('takeoff'),
-                                    ),
-                                    _RcActionPill(
-                                      icon: Icons.flight_land_rounded,
-                                      label: _t('降落', 'Land'),
-                                      shortcut: 'L',
-                                      color: const Color(0xFF10B981),
-                                      compact: compact,
-                                      onTap: () {
-                                        _clearAndStop();
-                                        _c.triggerRcAction('land');
-                                      },
-                                    ),
-                                    _RcActionPill(
-                                      icon: Icons.power_settings_new_rounded,
-                                      label: _t('急停', 'STOP'),
-                                      shortcut: 'Esc',
-                                      color: const Color(0xFFEF4444),
-                                      compact: compact,
-                                      onTap: () {
-                                        _clearAndStop();
-                                        _c.triggerRcAction('stop');
-                                      },
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  isMode2
-                                      ? _t(
-                                          'W/S 升降(到底上锁) · A/D 转向 · ↑↓←→ 前后左右 · 松手悬停',
-                                          'W/S Alt (Hold Down to Disarm) · A/D Yaw · Arrows Move',
-                                        )
-                                      : _t(
-                                          'W/S 前后 · A/D 转向 · ↑/↓ 升降(到底上锁) · ←/→ 左右',
-                                          'W/S Pitch · A/D Yaw · Up/Dn Alt (Disarm) · L/R Roll',
-                                        ),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: compact ? 10 : 11,
-                                    color: const Color(0xFF94A3B8),
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
+                        ),
+                      // Main dual-stick + center controls
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          compact ? 10 : 18,
+                          compact ? 8 : 12,
+                          compact ? 10 : 18,
+                          compact ? 10 : 12,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            // Left Stick (WASD)
+                            _HardwareGimbalCluster(
+                              wellSize: gimbalWellSize,
+                              compact: compact,
+                              vector: ls,
+                              caption: isMode2
+                                  ? _t('升降 / 转向', 'Throttle / Yaw')
+                                  : _t('前后 / 转向', 'Pitch / Yaw'),
+                              topKey: 'W',
+                              bottomKey: 'S',
+                              leftKey: 'A',
+                              rightKey: 'D',
+                              topActive: _isKeyDown(LogicalKeyboardKey.keyW) ||
+                                  _leftTouch.dy > 0.25,
+                              bottomActive:
+                                  _isKeyDown(LogicalKeyboardKey.keyS) ||
+                                      _leftTouch.dy < -0.25,
+                              leftActive: _isKeyDown(LogicalKeyboardKey.keyA) ||
+                                  _leftTouch.dx < -0.25,
+                              rightActive:
+                                  _isKeyDown(LogicalKeyboardKey.keyD) ||
+                                      _leftTouch.dx > 0.25,
+                              onChanged: (v) {
+                                setState(() => _leftTouch = v);
+                                _tickStream(immediate: true);
+                              },
+                              onReleased: () {
+                                setState(() => _leftTouch = Offset.zero);
+                                _tickStream(immediate: true);
+                              },
                             ),
-                          ),
-                          SizedBox(width: compact ? 8 : 14),
-                          // Right gimbal: Arrow keys
-                          _VirtualGimbal(
-                            size: gimbalSize,
-                            vector: rs,
-                            topKey: '↑',
-                            bottomKey: '↓',
-                            leftKey: '←',
-                            rightKey: '→',
-                            topHint: isMode2 ? _t('前', 'Fwd') : _t('升', 'Up'),
-                            bottomHint:
-                                isMode2 ? _t('后', 'Bck') : _t('降', 'Dn'),
-                            leftHint: _t('左移', 'Left'),
-                            rightHint: _t('右移', 'Right'),
-                            topActive: _isKeyDown(LogicalKeyboardKey.arrowUp) ||
-                                _rightTouch.dy > 0.25,
-                            bottomActive:
-                                _isKeyDown(LogicalKeyboardKey.arrowDown) ||
-                                    _rightTouch.dy < -0.25,
-                            leftActive:
-                                _isKeyDown(LogicalKeyboardKey.arrowLeft) ||
-                                    _rightTouch.dx < -0.25,
-                            rightActive:
-                                _isKeyDown(LogicalKeyboardKey.arrowRight) ||
-                                    _rightTouch.dx > 0.25,
-                            onChanged: (v) {
-                              setState(() => _rightTouch = v);
-                              _tickStream(immediate: true);
-                            },
-                            onReleased: () {
-                              setState(() => _rightTouch = Offset.zero);
-                              _tickStream(immediate: true);
-                            },
-                          ),
-                        ],
+                            SizedBox(width: compact ? 8 : 16),
+                            // Center flight control buttons
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Wrap(
+                                    alignment: WrapAlignment.center,
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      _DeckActionButton(
+                                        label: _t('起飞', 'Takeoff'),
+                                        keyHint: compact ? null : 'Space',
+                                        style: _DeckButtonStyle.primary,
+                                        compact: compact,
+                                        onPressed: () =>
+                                            _c.triggerRcAction('takeoff'),
+                                      ),
+                                      _DeckActionButton(
+                                        label: _t('降落', 'Land'),
+                                        keyHint: compact ? null : 'L',
+                                        style: _DeckButtonStyle.secondary,
+                                        compact: compact,
+                                        onPressed: () {
+                                          _clearAndStop();
+                                          _c.triggerRcAction('land');
+                                        },
+                                      ),
+                                      _DeckActionButton(
+                                        label: _t('急停', 'STOP'),
+                                        keyHint: compact ? null : 'Esc',
+                                        style: _DeckButtonStyle.danger,
+                                        compact: compact,
+                                        onPressed: () {
+                                          _clearAndStop();
+                                          _c.triggerRcAction('stop');
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    _t(
+                                      '当前限速 ${_gear.maxXY} cm/s · 松键原地悬停 · 长按${isMode2 ? ' S ' : ' ↓ '}触地上锁',
+                                      'Speed ${_gear.maxXY} cm/s · Release to hover · Hold ${isMode2 ? 'S' : 'Down'} to disarm',
+                                    ),
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: compact ? 10 : 11,
+                                      color: const Color(0xFF64748B),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(width: compact ? 8 : 16),
+                            // Right Stick (Arrows)
+                            _HardwareGimbalCluster(
+                              wellSize: gimbalWellSize,
+                              compact: compact,
+                              vector: rs,
+                              caption: isMode2
+                                  ? _t('前后 / 左右', 'Pitch / Roll')
+                                  : _t('升降 / 左右', 'Throttle / Roll'),
+                              topKey: '↑',
+                              bottomKey: '↓',
+                              leftKey: '←',
+                              rightKey: '→',
+                              topActive:
+                                  _isKeyDown(LogicalKeyboardKey.arrowUp) ||
+                                      _rightTouch.dy > 0.25,
+                              bottomActive:
+                                  _isKeyDown(LogicalKeyboardKey.arrowDown) ||
+                                      _rightTouch.dy < -0.25,
+                              leftActive:
+                                  _isKeyDown(LogicalKeyboardKey.arrowLeft) ||
+                                      _rightTouch.dx < -0.25,
+                              rightActive:
+                                  _isKeyDown(LogicalKeyboardKey.arrowRight) ||
+                                      _rightTouch.dx > 0.25,
+                              onChanged: (v) {
+                                setState(() => _rightTouch = v);
+                                _tickStream(immediate: true);
+                              },
+                              onReleased: () {
+                                setState(() => _rightTouch = Offset.zero);
+                                _tickStream(immediate: true);
+                              },
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -650,37 +642,59 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
       },
     );
   }
+}
 
-  Widget _buildGearSelector() {
+class _FlatSegmentedControl extends StatelessWidget {
+  const _FlatSegmentedControl({
+    required this.labels,
+    required this.selectedIndex,
+    required this.onChanged,
+  });
+
+  final List<String> labels;
+  final int selectedIndex;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(999),
+        color: const Color(0xFFEFF4F8),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (var i = 0; i < _kRcGears.length; i++)
+          for (var i = 0; i < labels.length; i++)
             InkWell(
-              onTap: () => setState(() => _gearIndex = i),
-              borderRadius: BorderRadius.circular(999),
+              onTap: () => onChanged(i),
+              borderRadius: BorderRadius.circular(5),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: _gearIndex == i
-                      ? const Color(0xFF0EA5E9)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
+                  color: selectedIndex == i ? Colors.white : Colors.transparent,
+                  borderRadius: BorderRadius.circular(5),
+                  boxShadow: selectedIndex == i
+                      ? const [
+                          BoxShadow(
+                            color: Color(0x140F172A),
+                            blurRadius: 2,
+                            offset: Offset(0, 1),
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Text(
-                  '${_t(_kRcGears[i].labelZh, _kRcGears[i].labelEn)} ${_kRcGears[i].maxXY}',
+                  labels[i],
                   style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: _gearIndex == i
-                        ? Colors.white
-                        : const Color(0xFF94A3B8),
+                    fontSize: 11,
+                    fontWeight:
+                        selectedIndex == i ? FontWeight.w700 : FontWeight.w500,
+                    color: selectedIndex == i
+                        ? const Color(0xFF0F2942)
+                        : const Color(0xFF64748B),
                   ),
                 ),
               ),
@@ -691,125 +705,77 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
   }
 }
 
-class _SegmentedMiniToggle extends StatelessWidget {
-  const _SegmentedMiniToggle({
-    required this.leftLabel,
-    required this.rightLabel,
-    required this.isLeftSelected,
-    required this.onChanged,
-  });
+enum _DeckButtonStyle { primary, secondary, danger }
 
-  final String leftLabel;
-  final String rightLabel;
-  final bool isLeftSelected;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _seg(leftLabel, isLeftSelected, () => onChanged(true)),
-          _seg(rightLabel, !isLeftSelected, () => onChanged(false)),
-        ],
-      ),
-    );
-  }
-
-  Widget _seg(String label, bool active, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-        decoration: BoxDecoration(
-          color: active ? const Color(0xFF334155) : Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w800,
-            color: active ? Colors.white : const Color(0xFF94A3B8),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RcActionPill extends StatelessWidget {
-  const _RcActionPill({
-    required this.icon,
+class _DeckActionButton extends StatelessWidget {
+  const _DeckActionButton({
     required this.label,
-    required this.shortcut,
-    required this.color,
+    required this.keyHint,
+    required this.style,
     required this.compact,
-    required this.onTap,
+    required this.onPressed,
   });
 
-  final IconData icon;
   final String label;
-  final String shortcut;
-  final Color color;
+  final String? keyHint;
+  final _DeckButtonStyle style;
   final bool compact;
-  final VoidCallback onTap;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
+    final bg = switch (style) {
+      _DeckButtonStyle.primary => const Color(0xFF0284C7),
+      _DeckButtonStyle.secondary => Colors.white,
+      _DeckButtonStyle.danger => const Color(0xFFDC2626),
+    };
+    final fg = switch (style) {
+      _DeckButtonStyle.primary => Colors.white,
+      _DeckButtonStyle.secondary => const Color(0xFF0F2942),
+      _DeckButtonStyle.danger => Colors.white,
+    };
+    final border = switch (style) {
+      _DeckButtonStyle.primary => const Color(0xFF0284C7),
+      _DeckButtonStyle.secondary => const Color(0xFFCBD5E1),
+      _DeckButtonStyle.danger => const Color(0xFFDC2626),
+    };
+
     return Material(
-      color: color.withValues(alpha: 0.2),
-      borderRadius: BorderRadius.circular(10),
+      color: bg,
+      borderRadius: BorderRadius.circular(8),
       child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(8),
         child: Container(
           padding: EdgeInsets.symmetric(
-            horizontal: compact ? 8 : 10,
-            vertical: compact ? 6 : 7,
+            horizontal: compact ? 11 : 14,
+            vertical: compact ? 7 : 8,
           ),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: color.withValues(alpha: 0.65), width: 1),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: border, width: 1),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: compact ? 14 : 15, color: Colors.white),
-              const SizedBox(width: 4),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: compact ? 11 : 12,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
+                  fontSize: compact ? 12 : 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
                 ),
               ),
-              if (!compact) ...[
-                const SizedBox(width: 5),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.28),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    shortcut,
-                    style: const TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFFE2E8F0),
-                    ),
+              if (keyHint != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  keyHint!,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: style == _DeckButtonStyle.secondary
+                        ? const Color(0xFF64748B)
+                        : Colors.white.withValues(alpha: 0.78),
                   ),
                 ),
               ],
@@ -821,20 +787,17 @@ class _RcActionPill extends StatelessWidget {
   }
 }
 
-/// Interactive circular dual-axis gimbal that reflects both physical key presses
-/// and direct touch/mouse dragging, auto-centering on release.
-class _VirtualGimbal extends StatelessWidget {
-  const _VirtualGimbal({
-    required this.size,
+/// Physical-style circular gimbal well surrounded by crisp tactile keycaps.
+class _HardwareGimbalCluster extends StatelessWidget {
+  const _HardwareGimbalCluster({
+    required this.wellSize,
+    required this.compact,
     required this.vector,
+    required this.caption,
     required this.topKey,
     required this.bottomKey,
     required this.leftKey,
     required this.rightKey,
-    required this.topHint,
-    required this.bottomHint,
-    required this.leftHint,
-    required this.rightHint,
     required this.topActive,
     required this.bottomActive,
     required this.leftActive,
@@ -843,16 +806,14 @@ class _VirtualGimbal extends StatelessWidget {
     required this.onReleased,
   });
 
-  final double size;
+  final double wellSize;
+  final bool compact;
   final Offset vector;
+  final String caption;
   final String topKey;
   final String bottomKey;
   final String leftKey;
   final String rightKey;
-  final String topHint;
-  final String bottomHint;
-  final String leftHint;
-  final String rightHint;
   final bool topActive;
   final bool bottomActive;
   final bool leftActive;
@@ -861,10 +822,10 @@ class _VirtualGimbal extends StatelessWidget {
   final VoidCallback onReleased;
 
   void _updateFromLocal(Offset localPos) {
-    final radius = size * 0.5;
-    final maxTravel = radius * 0.68;
+    final radius = wellSize * 0.5;
+    final maxTravel = radius * 0.72;
     final dx = localPos.dx - radius;
-    final dy = -(localPos.dy - radius); // screen down -> negative y
+    final dy = -(localPos.dy - radius);
     final dist = math.sqrt(dx * dx + dy * dy);
     if (dist < 4) {
       onChanged(Offset.zero);
@@ -878,139 +839,255 @@ class _VirtualGimbal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final keySize = compact ? 20.0 : 22.0;
+    final gap = compact ? 4.0 : 5.0;
+    final totalSize = wellSize + (keySize + gap) * 2;
+    final travel = wellSize * 0.30;
+    final stickCapSize = wellSize * 0.34;
     final isMoving = vector.distanceSquared > 0.01;
-    final travel = size * 0.28;
-    final knobSize = size * 0.30;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onPanStart: (d) => _updateFromLocal(d.localPosition),
-      onPanUpdate: (d) => _updateFromLocal(d.localPosition),
-      onPanEnd: (_) => onReleased(),
-      onPanCancel: onReleased,
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Outer gimbal ring
-            Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    const Color(0xFF1E293B).withValues(alpha: 0.92),
-                    const Color(0xFF0F172A).withValues(alpha: 0.96),
-                  ],
-                ),
-                border: Border.all(
-                  color: isMoving
-                      ? const Color(0xFF38BDF8)
-                      : const Color(0xFF334155),
-                  width: isMoving ? 1.8 : 1.2,
-                ),
-              ),
-            ),
-            // Crosshair guides
-            Container(
-              width: size * 0.72,
-              height: 1,
-              color: Colors.white.withValues(alpha: 0.08),
-            ),
-            Container(
-              width: 1,
-              height: size * 0.72,
-              color: Colors.white.withValues(alpha: 0.08),
-            ),
-            // Directional keycap labels
-            Positioned(
-              top: 5,
-              child: _keyBadge(topKey, topHint, topActive),
-            ),
-            Positioned(
-              bottom: 5,
-              child: _keyBadge(bottomKey, bottomHint, bottomActive),
-            ),
-            Positioned(
-              left: 5,
-              child: _keyBadge(leftKey, leftHint, leftActive),
-            ),
-            Positioned(
-              right: 5,
-              child: _keyBadge(rightKey, rightHint, rightActive),
-            ),
-            // Movable stick knob
-            Transform.translate(
-              offset: Offset(vector.dx * travel, -vector.dy * travel),
-              child: Container(
-                width: knobSize,
-                height: knobSize,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: isMoving
-                        ? const [Color(0xFF7DD3FC), Color(0xFF0284C7)]
-                        : const [Color(0xFF64748B), Color(0xFF334155)],
-                  ),
-                  border: Border.all(
-                    color: isMoving
-                        ? Colors.white
-                        : const Color(0xFF94A3B8),
-                    width: 1.5,
-                  ),
-                  boxShadow: isMoving
-                      ? [
-                          BoxShadow(
-                            color: const Color(0xFF38BDF8)
-                                .withValues(alpha: 0.55),
-                            blurRadius: 12,
-                          ),
-                        ]
-                      : null,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _keyBadge(String keyText, String hint, bool active) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
-          decoration: BoxDecoration(
-            color: active
-                ? const Color(0xFF0EA5E9)
-                : Colors.white.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Text(
-            keyText,
-            style: TextStyle(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w900,
-              color: active ? Colors.white : const Color(0xFFCBD5E1),
-              height: 1.1,
-            ),
+        SizedBox(
+          width: totalSize,
+          height: totalSize,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Directional keycaps cleanly outside the gimbal well
+              Positioned(
+                top: 0,
+                child: _KeyCap(
+                  label: topKey,
+                  size: keySize,
+                  active: topActive,
+                ),
+              ),
+              Positioned(
+                bottom: 0,
+                child: _KeyCap(
+                  label: bottomKey,
+                  size: keySize,
+                  active: bottomActive,
+                ),
+              ),
+              Positioned(
+                left: 0,
+                child: _KeyCap(
+                  label: leftKey,
+                  size: keySize,
+                  active: leftActive,
+                ),
+              ),
+              Positioned(
+                right: 0,
+                child: _KeyCap(
+                  label: rightKey,
+                  size: keySize,
+                  active: rightActive,
+                ),
+              ),
+              // Interactive gimbal well
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart: (d) => _updateFromLocal(d.localPosition),
+                onPanUpdate: (d) => _updateFromLocal(d.localPosition),
+                onPanEnd: (_) => onReleased(),
+                onPanCancel: onReleased,
+                child: SizedBox(
+                  width: wellSize,
+                  height: wellSize,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: Size.square(wellSize),
+                        painter: _GimbalWellPainter(
+                          vector: vector,
+                          travel: travel,
+                          active: isMoving,
+                        ),
+                      ),
+                      // Machined matte thumb-stick cap
+                      Transform.translate(
+                        offset: Offset(vector.dx * travel, -vector.dy * travel),
+                        child: Container(
+                          width: stickCapSize,
+                          height: stickCapSize,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isMoving
+                                ? const Color(0xFF0284C7)
+                                : const Color(0xFF334155),
+                            border: Border.all(
+                              color: isMoving
+                                  ? const Color(0xFF0369A1)
+                                  : const Color(0xFF1E293B),
+                              width: 1.5,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x330F172A),
+                                blurRadius: 5,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Center(
+                            child: Container(
+                              width: stickCapSize * 0.48,
+                              height: stickCapSize * 0.48,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.35),
+                                  width: 1,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
+        const SizedBox(height: 5),
         Text(
-          hint,
+          caption,
           style: TextStyle(
-            fontSize: 8.5,
-            fontWeight: FontWeight.w700,
-            color: active ? const Color(0xFF7DD3FC) : const Color(0xFF64748B),
-            height: 1.15,
+            fontSize: compact ? 10 : 11,
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF475569),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _GimbalWellPainter extends CustomPainter {
+  const _GimbalWellPainter({
+    required this.vector,
+    required this.travel,
+    required this.active,
+  });
+
+  final Offset vector;
+  final double travel;
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2;
+
+    // Matte recessed gimbal bowl
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()..color = const Color(0xFFEFF4F8),
+    );
+    canvas.drawCircle(
+      center,
+      radius - 0.5,
+      Paint()
+        ..color = active ? const Color(0xFF94A3B8) : const Color(0xFFCBD5E1)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+
+    // Subtle calibration ring & axis crosshair
+    final guidePaint = Paint()
+      ..color = const Color(0xFFD5E1EC)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    canvas.drawCircle(center, radius * 0.52, guidePaint);
+    canvas.drawLine(
+      Offset(center.dx - radius * 0.78, center.dy),
+      Offset(center.dx + radius * 0.78, center.dy),
+      guidePaint,
+    );
+    canvas.drawLine(
+      Offset(center.dx, center.dy - radius * 0.78),
+      Offset(center.dx, center.dy + radius * 0.78),
+      guidePaint,
+    );
+
+    // Center pivot dot & stick shaft line when deflected
+    if (active) {
+      final tip = Offset(
+        center.dx + vector.dx * travel,
+        center.dy - vector.dy * travel,
+      );
+      canvas.drawLine(
+        center,
+        tip,
+        Paint()
+          ..color = const Color(0xFF64748B)
+          ..strokeWidth = 2.6
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+    canvas.drawCircle(
+      center,
+      2.5,
+      Paint()..color = const Color(0xFF94A3B8),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GimbalWellPainter old) =>
+      old.vector != vector || old.active != active || old.travel != travel;
+}
+
+class _KeyCap extends StatelessWidget {
+  const _KeyCap({
+    required this.label,
+    required this.size,
+    required this.active,
+  });
+
+  final String label;
+  final double size;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: active ? const Color(0xFF0284C7) : Colors.white,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(
+          color: active ? const Color(0xFF0369A1) : const Color(0xFFCBD5E1),
+          width: 1,
+        ),
+        boxShadow: active
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0xFFCBD5E1),
+                  offset: Offset(0, 1.5),
+                  blurRadius: 0,
+                ),
+              ],
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: active ? Colors.white : const Color(0xFF334155),
+          height: 1.0,
+        ),
+      ),
     );
   }
 }
