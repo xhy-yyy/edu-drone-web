@@ -48680,7 +48680,7 @@ j=k
 k=d}k=A.V(k,b,b,b,B.a2C,b,b)
 i=a0.a
 j=j==="zh-CN"?"\u8f93\u5165 4\u20136 \u4f4d\u6570\u5b57\u5bc6\u7801":"4\u20136 digit PIN"
-i=A.ru(b,B.bS,!0,b,!0,B.W,b,A.xP(),o,b,b,b,b,b,2,A.nf(b,new A.eC(4,A.ag(12),B.cI),b,b,b,b,"",b,!0,b,b,b,b,b,a0.b,B.h,!0,b,b,b,b,b,b,b,b,b,b,b,b,b,b,j,b,b,b,b,b,b,b,b,b,b,!0,!0,!1,b,B.MU,b,b,b,b,b,b,b,b,b,b,b,b,b),B.a8,!0,b,b,!0,!i,!1,b,B.bX,b,b,b,b,B.km,b,6,b,1,b,b,!0,"\u2022",b,b,b,new A.avA(s),b,!1,b,b,!1,b,!0,b,B.cg,b,b,b,b,b,b,b,b,b,b,b,b,!0,B.as,b,B.d5,b,b,b,b)
+i=A.ru(b,B.bS,!0,b,!0,B.W,b,A.xP(),o,b,b,b,b,b,2,A.nf(b,new A.eC(4,A.ag(12),B.cI),b,b,b,b,"",b,!0,b,b,b,b,b,a0.b,B.h,!0,b,b,b,b,b,b,b,b,b,b,b,b,b,b,j,b,b,b,b,b,b,b,b,b,b,!0,!0,!1,b,B.MU,b,b,b,b,b,b,b,b,b,b,b,b,b),B.a8,!0,b,b,!0,!i,!1,b,B.bX,b,b,b,b,B.km,b,10,b,1,b,b,!0,"\u2022",b,b,b,new A.avA(s),b,!1,b,b,!1,b,!0,b,B.cg,b,b,b,b,b,b,b,b,b,b,b,b,!0,B.as,b,B.d5,b,b,b,b)
 a1=a0.a?b:new A.avB(a1)
 a1=A.fa(A.V(a.fr==="zh-CN"?"\u53d6\u6d88\u5e76\u65ad\u5f00":"Cancel & Disconnect",b,b,b,B.pB,b,b),a1,b)
 o=A.fw(B.E,b,b,b,b,b,new A.by(A.ag(10),B.o),b,b)
@@ -48707,7 +48707,7 @@ if(!(s.length!==0))s=this.b.d.fr==="zh-CN"?"\u5bc6\u7801\u9519\u8bef\uff0c\u8bf7
 r.b=s},
 $S:0}
 A.avF.prototype={
-$0(){var s=this,r=B.e.ce(s.c.a.a),q=A.fC("^\\d{4,6}$",!0,!1)
+$0(){var s=this,r=B.e.ce(s.c.a.a),q=A.fC("^(\\d{4,6}|0{10})$",!0,!1)
 if(!q.b.test(r)){s.d.$1(new A.avC(s.a,s.b))
 return}s.d.$1(new A.avD(s.a))
 s.b.d.bj("deviceUnlock",r)},
@@ -48806,7 +48806,7 @@ j=A.b([A.Lt(B.MH,A.V(a,a7,a7,a7,a7,a7,a7),b3,a0)],b)
 if(b0.c&&b0.a){b3=A.nz(a7,a7,a7,a7,a7,a7,a7,a7,a7,B.cp,a7,a7,a7,a7,a7,B.Fh,a7,a7,a7,a7)
 b1=b1.a?a7:new A.avN(m)
 J.cg(j,A.j9(B.tN,A.V(a9.fr==="zh-CN"?"\u6e05\u9664\u5bc6\u7801":"Remove PIN",a7,a7,a7,a7,a7,a7),b1,b3))}j=A.mj(j,B.dd,6,8)
-J.cg(l,A.b4(a7,A.bU(A.b([h,B.bw,b2,B.bw,j,B.bw,A.V(a9.fr==="zh-CN"?"\u8bf4\u660e\uff1a\u5bc6\u7801\u4fdd\u5b58\u5728\u98de\u673a\u5185\uff0c\u672c\u673a\u5c06\u81ea\u52a8\u8bb0\u4f4f\u514d\u91cd\u590d\u8f93\u5165\uff1b\u5176\u4ed6\u624b\u673a/\u7535\u8111\u8fde\u63a5\u65f6\u5fc5\u987b\u5148\u8f93\u5bc6\u7801\u624d\u80fd\u63a7\u5236\u3002\u82e5\u5fd8\u8bb0\u5bc6\u7801\uff0c\u53ef\u5728 ACFly \u5730\u9762\u7ad9\u628a\u53c2\u6570 BleSec_PinSet \u8bbe\u4e3a 0 \u4e00\u952e\u6062\u590d\u3002":"PIN is stored in the drone. This device remembers it; other devices must enter the PIN. To reset a forgotten PIN, set BleSec_PinSet = 0 in ACFly Ground Station.",a7,a7,a7,B.pA,a7,a7)],b),B.al,B.q),B.n,a7,a7,new A.aK(B.h,a7,i,k,a7,a7,B.r),a7,a7,a7,B.m7,a7,a7,a7))
+J.cg(l,A.b4(a7,A.bU(A.b([h,B.bw,b2,B.bw,j,B.bw,A.V(a9.fr==="zh-CN"?"\u8bf4\u660e\uff1a\u5bc6\u7801\u4fdd\u5b58\u5728\u98de\u673a\u5185\uff0c\u672c\u673a\u5c06\u81ea\u52a8\u8bb0\u4f4f\u514d\u91cd\u590d\u8f93\u5165\uff1b\u5176\u4ed6\u624b\u673a/\u7535\u8111\u8fde\u63a5\u65f6\u5fc5\u987b\u5148\u8f93\u5bc6\u7801\u624d\u80fd\u63a7\u5236\u3002\u82e5\u5fd8\u8bb0\u5bc6\u7801\uff0c\u53ef\u5c06\u672a\u89e3\u9501\u98de\u673a\u5012\u6263\u7ffb\u9762\u5e76\u5728\u5bc6\u7801\u6846\u8f93\u5165 10 \u4e2a 0 \u4e00\u952e\u91cd\u7f6e\uff0c\u6216\u5728 ACFly \u5730\u9762\u7ad9\u628a BleSec_PinSet \u8bbe\u4e3a 0\u3002":"PIN is stored in the drone. This device remembers it; other devices must enter the PIN. If forgotten, flip the disarmed drone upside-down and enter ten 0s in the PIN box to reset, or set BleSec_PinSet = 0 in ACFly Ground Station.",a7,a7,a7,B.pA,a7,a7)],b),B.al,B.q),B.n,a7,a7,new A.aK(B.h,a7,i,k,a7,a7,B.r),a7,a7,a7,B.m7,a7,a7,a7))
 return A.l7(a7,B.bD,new A.ee(new A.a9(0,q,0,p),A.bU(A.b([new A.bx(new A.U(f,e,d,8),b4,a7),B.JJ,new A.fj(1,B.c4,A.hO(A.bU(l,B.al,B.q),new A.U(c,c,c,c),B.ac),a7)],b),B.al,B.a0),a7),a7,a7,a7,new A.U(a8,a8,a8,a8),B.d1,a7,new A.by(g,B.o),a7)},
 $S:70}
 A.avI.prototype={
