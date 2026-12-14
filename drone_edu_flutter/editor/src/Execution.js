@@ -2433,6 +2433,177 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     }
   };
 
+  let rcWriteBusy = false;
+  let rcActionBusy = false;
+
+  const isRealRcAllowed = () => {
+    if (!connectedDevice.value) return false;
+    if (state.flightRunLocked?.value) return false;
+    if (bluetooth.snapshot?.()?.deviceSecurity?.locked) return false;
+    return true;
+  };
+
+  const sendRcStick = async ({
+    fwd = 0,
+    left = 0,
+    up = 0,
+    yaw = 0,
+    maxXY = 65,
+    maxZ = 45,
+    maxYaw = 50,
+    active = true,
+    dtSec = 0.055,
+  } = {}) => {
+    if (!isRealRcAllowed()) return false;
+    const isStop = !active;
+    if (!isStop && (rcWriteBusy || rcActionBusy || isExecuting.value)) {
+      return false;
+    }
+
+    // 实时同步 3D 预览姿态（高度优先使用 0x71 激光定高，无新激光包时平滑积分）
+    if (isStop) {
+      updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+    } else if (flightStatus.isFlying || flightStatus.isArmed || realPose.alt > 0.08) {
+      const dt = Math.max(0.015, Math.min(0.12, Number(dtSec) || 0.055));
+      let fx = Math.max(-1, Math.min(1, (Number(fwd) || 0) / 100));
+      let ly = Math.max(-1, Math.min(1, (Number(left) || 0) / 100));
+      const norm = Math.hypot(fx, ly);
+      if (norm > 1) {
+        fx /= norm;
+        ly /= norm;
+      }
+      const uz = Math.max(-1, Math.min(1, (Number(up) || 0) / 100));
+      const yr = Math.max(-1, Math.min(1, (Number(yaw) || 0) / 100));
+      const vxyM = Math.max(0.2, Math.min(1.2, (Number(maxXY) || 65) / 100));
+      const vzM = Math.max(0.2, Math.min(0.8, (Number(maxZ) || 45) / 100));
+      const vyawDeg = Math.max(20, Math.min(90, Number(maxYaw) || 50));
+
+      const rad = (realPose.yaw * Math.PI) / 180;
+      const fwdStep = fx * vxyM * dt;
+      const leftStep = ly * vxyM * dt;
+      realPose.x += Math.sin(rad) * fwdStep - Math.cos(rad) * leftStep;
+      realPose.y += Math.cos(rad) * fwdStep + Math.sin(rad) * leftStep;
+      if (performance.now() - lastLaserSyncAt > 1500) {
+        realPose.alt = Math.max(0.18, Math.min(2.9, realPose.alt + uz * vzM * dt));
+      }
+      // +yawPct = 逆时针(左转)，3D 舞台 viewYaw 顺时针为正，故减去
+      realPose.yaw = (((realPose.yaw - yr * vyawDeg * dt) % 360) + 360) % 360;
+
+      const horizSpeed = Math.hypot(fx * vxyM, ly * vxyM);
+      const speedMs = Math.hypot(horizSpeed, uz * vzM);
+      const leanMax = 14;
+      emitRealPose({
+        simPitch: -fx * leanMax,
+        simRoll: -ly * leanMax,
+        simSpeed: speedMs,
+      });
+    }
+
+    rcWriteBusy = true;
+    try {
+      await DroneProtocol.sendVirtualRc(
+        isStop ? 0 : fwd,
+        isStop ? 0 : left,
+        isStop ? 0 : up,
+        isStop ? 0 : yaw,
+        maxXY,
+        maxZ,
+        maxYaw,
+        !isStop,
+      );
+      return true;
+    } catch {
+      return false;
+    } finally {
+      rcWriteBusy = false;
+    }
+  };
+
+  const rcTakeoff = async (heightCm = 90) => {
+    if (!connectedDevice.value) {
+      showStatus({ zh: '请先连接飞机蓝牙', en: 'Connect drone Bluetooth first' }, 'warning');
+      return;
+    }
+    if (bluetooth.snapshot?.()?.deviceSecurity?.locked) {
+      showStatus({ zh: '设备密码未验证，请先解锁设备', en: 'Device PIN locked' }, 'warning');
+      bluetooth.requestAuthPrompt?.();
+      return;
+    }
+    if (state.flightRunLocked?.value) {
+      showStatus({ zh: '🔒 实机运行已锁定，请先解锁实机开关后再起飞', en: 'Real-flight locked' }, 'warning');
+      return;
+    }
+    if (rcActionBusy || isExecuting.value) return;
+    rcActionBusy = true;
+    try {
+      const voltageOk = await checkVoltageForTakeoff();
+      if (!voltageOk) return;
+      updateFlightStatus({ lowVoltageWarned: false, isLanding: false });
+      showStatus({ zh: `🎮 遥控解锁并起飞至 ${heightCm}cm…`, en: `RC arm & takeoff to ${heightCm}cm…` }, 'info');
+      if (!flightStatus.isArmed) {
+        await DroneProtocol.unlockDrone();
+        updateFlightStatus({ isArmed: true });
+        onDebugStateChanged?.();
+        await new Promise((r) => setTimeout(r, 280));
+      }
+      await DroneProtocol.takeOff(heightCm);
+      takeoffConfirmedAt = performance.now();
+      updateFlightStatus({ isArmed: true, isFlying: true, isLanding: false });
+      onDebugStateChanged?.();
+      const posePlan = planRealPose('take_off', { HEIGHT: heightCm });
+      if (posePlan) startRealPoseAnim(posePlan);
+      showStatus({ zh: `✅ 遥控起飞指令已发送 (${heightCm}cm)，起飞平稳后即可推杆飞行`, en: `Takeoff sent (${heightCm}cm)` }, 'success');
+    } catch (error) {
+      showStatus(`❌ 遥控起飞失败: ${error.message}`, 'error');
+    } finally {
+      rcActionBusy = false;
+    }
+  };
+
+  const rcLand = async (speed = 30) => {
+    if (!isRealRcAllowed()) return;
+    if (rcActionBusy) return;
+    rcActionBusy = true;
+    try {
+      showStatus({ zh: '🛬 遥控降落指令已发送…', en: 'RC landing…' }, 'info');
+      await DroneProtocol.sendVirtualRc(0, 0, 0, 0, 65, 45, 50, false).catch(() => {});
+      await new Promise((r) => setTimeout(r, 40));
+      updateFlightStatus({ isLanding: true });
+      await DroneProtocol.landDrone(speed);
+      const posePlan = planRealPose('land_drone', { SPEED: speed });
+      if (posePlan) startRealPoseAnim(posePlan);
+    } catch (error) {
+      showStatus(`❌ 遥控降落失败: ${error.message}`, 'error');
+    } finally {
+      rcActionBusy = false;
+    }
+  };
+
+  const rcFlip = async (direction = 'back') => {
+    if (!isRealRcAllowed()) return;
+    if (rcActionBusy || isExecuting.value) return;
+    rcActionBusy = true;
+    try {
+      const labels = { back: '后空翻', front: '前空翻', left: '左空翻', right: '右空翻' };
+      const lbl = labels[direction] || '后空翻';
+      const curAltCm = Math.round(realPose.alt * 100);
+      if (performance.now() - lastLaserSyncAt < 2500 && curAltCm > 0 && curAltCm < 115) {
+        showStatus({ zh: `⚠️ 当前高度 ${curAltCm}cm 偏低，建议先推杆升至 ≥130cm 再执行${lbl}`, en: `Altitude ${curAltCm}cm too low for flip` }, 'warning');
+      } else {
+        showStatus({ zh: `🤸 遥控触发${lbl} (0x29)…`, en: `RC ${direction} flip…` }, 'info');
+      }
+      // 先松杆切回悬停稳定 120ms 再翻滚，避免带横向初速度侧偏
+      await DroneProtocol.sendVirtualRc(0, 0, 0, 0, 65, 45, 50, false).catch(() => {});
+      updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+      await new Promise((r) => setTimeout(r, 120));
+      await DroneProtocol.flipDrone(direction);
+    } catch (error) {
+      showStatus(`❌ 遥控空翻失败: ${error.message}`, 'error');
+    } finally {
+      rcActionBusy = false;
+    }
+  };
+
   return {
     executeProgram,
     stopProgram,
@@ -2447,6 +2618,10 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     reconnectLast,
     resetRealPose,
     syncRealPoseToView,
+    sendRcStick,
+    rcTakeoff,
+    rcLand,
+    rcFlip,
     requestLiveTelemetry: () => pollTelemetryOnce(true),
     setGroundCameraMode,
     setGroundLineLab,

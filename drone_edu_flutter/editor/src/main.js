@@ -21,6 +21,7 @@ const editorAsset = document.currentScript.src;
 
 function mount(container, onEvent, platform = {}) {
   let active = true;
+  let virtualRcActive = false;
   let pendingUpdate = false;
   let pendingTelemetry = false;
   const readings = () => state.isSimulating.value
@@ -443,6 +444,7 @@ function mount(container, onEvent, platform = {}) {
 
   const recentKeys = new Map();
   const triggerKey = (rawKey, { allowSpaceFallbackSim = false, isVirtual = false } = {}) => {
+    if (virtualRcActive) return false;
     const key = normalizeKey(rawKey);
     if (!key) return false;
     const now = Date.now();
@@ -500,6 +502,8 @@ function mount(container, onEvent, platform = {}) {
     }
     // 自定义按键弹窗 / 数字键盘 / 文本弹窗打开时，把所有按键让给弹窗自身处理，避免触发飞机或吞掉方向键
     if (isCustomDialogOpen()) return;
+    // 虚拟遥控器模式开启时，由 Flutter 遥控 HUD 独占键盘输入（WASD + 方向键 + 空格/L/F/Esc）
+    if (virtualRcActive) return;
     // When a Flutter modal overlay (e.g. Fullscreen 3D Arena) is open on Web,
     // Flutter's HardwareKeyboard handler forwards keys via actions.keyPress to avoid double triggers.
     if (document.body?.classList?.contains('edu-modal-open')) return;
@@ -700,6 +704,61 @@ function mount(container, onEvent, platform = {}) {
     keyUp(key) {
       keyEvents.notifyKeyUp(key);
     },
+    setVirtualRcMode(value) {
+      const next = value === true || value === 'true' || value === '1';
+      virtualRcActive = next;
+      if (!next) {
+        simulator.stopRcSimAnim?.();
+        void execution.sendRcStick?.({ active: false });
+        simulator.rcSimStep?.({ active: false });
+      }
+      update();
+    },
+    rcStick(payload) {
+      let parsed = payload;
+      if (typeof payload === 'string') {
+        try {
+          parsed = JSON.parse(payload);
+        } catch {
+          return;
+        }
+      }
+      if (!parsed || typeof parsed !== 'object') return;
+      const useReal =
+        Boolean(state.connectedDevice.value) &&
+        !state.flightRunLocked.value &&
+        !bluetooth.snapshot().deviceSecurity.locked;
+      if (useReal) {
+        return execution.sendRcStick?.(parsed);
+      }
+      simulator.rcSimStep?.(parsed);
+    },
+    rcAction(actionName) {
+      const act = String(actionName || '');
+      const useReal =
+        Boolean(state.connectedDevice.value) &&
+        !state.flightRunLocked.value &&
+        !bluetooth.snapshot().deviceSecurity.locked;
+      if (act === 'stop') {
+        simulator.stopRcSimAnim?.();
+        simulator.stopSimulation(true);
+        if (useReal || state.flightStatus.isArmed || state.isExecuting.value) {
+          return execution.stopMotors();
+        }
+        simulator.rcSimLand?.();
+        return;
+      }
+      if (act === 'takeoff') {
+        return useReal ? execution.rcTakeoff(90) : simulator.rcSimTakeoff(90);
+      }
+      if (act === 'land') {
+        return useReal ? execution.rcLand(30) : simulator.rcSimLand();
+      }
+      if (act.startsWith('flip_')) {
+        const dir = act.slice(5) || 'back';
+        return useReal ? execution.rcFlip(dir) : simulator.rcSimFlip(dir);
+      }
+    },
     projectCreate(name) {
       simulator.stopSimulation(true);
       projects.createProject(name, false);
@@ -736,7 +795,9 @@ function mount(container, onEvent, platform = {}) {
     },
     dispose() {
       active = false;
+      virtualRcActive = false;
       clearTimeout(projectSyncTimer);
+      simulator.stopRcSimAnim?.();
       simulator.stopSimulation(true);
       window.removeEventListener('keydown', handleGlobalKeyDown, true);
       window.removeEventListener('keyup', handleGlobalKeyUp, true);

@@ -38,27 +38,31 @@ async function writeCharacteristicBytes(characteristic, data) {
   return 'writeValue';
 }
 
-async function sendBluetoothData(data, description = '') {
+async function sendBluetoothData(data, description = '', { quiet = false } = {}) {
   if (!writeCharacteristic) throw new Error('[API] 蓝牙写入特征未设置');
   const task = writeQueue.then(async () => {
     const characteristic = writeCharacteristic;
     if (!characteristic) throw new Error('[API] 蓝牙写入特征未设置');
     try {
-      const hexData = Array.from(data).map(b => '0x' + b.toString(16).padStart(2, '0')).join(' ');
-      const hexDataSpaced = Array.from(data).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+      if (!quiet) {
+        const hexData = Array.from(data).map(b => '0x' + b.toString(16).padStart(2, '0')).join(' ');
+        const hexDataSpaced = Array.from(data).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
 
-      console.log(`%c[蓝牙发送] 准备发送 ${data.length} 字节`, 'color: red; font-weight: bold;');
-      console.log(`%c[蓝牙发送] 描述: ${description}`, 'color: red;');
-      console.log(`%c[蓝牙发送] 数据: ${hexDataSpaced}`, 'color: red; font-weight: bold;');
-      console.log(`%c[蓝牙发送] 解析: [0]=${data[0].toString(16)} [1]=${data[1].toString(16)} [2]=${data[2].toString(16)} [3]=${data[3].toString(16)} ... [15]=${data[15].toString(16)}`, 'color: red;');
+        console.log(`%c[蓝牙发送] 准备发送 ${data.length} 字节`, 'color: red; font-weight: bold;');
+        console.log(`%c[蓝牙发送] 描述: ${description}`, 'color: red;');
+        console.log(`%c[蓝牙发送] 数据: ${hexDataSpaced}`, 'color: red; font-weight: bold;');
+        console.log(`%c[蓝牙发送] 解析: [0]=${data[0].toString(16)} [1]=${data[1].toString(16)} [2]=${data[2].toString(16)} [3]=${data[3].toString(16)} ... [15]=${data[15].toString(16)}`, 'color: red;');
 
-      console.log(`[API] 正在发送${description ? ' ' + description : ''}: ${hexData}`);
+        console.log(`[API] 正在发送${description ? ' ' + description : ''}: ${hexData}`);
+      }
 
       const startTime = performance.now();
       const mode = await writeCharacteristicBytes(characteristic, data);
       const endTime = performance.now();
 
-      console.log(`%c[蓝牙发送] 发送完成 (${mode})，耗时: ${(endTime - startTime).toFixed(2)}ms`, 'color: red; font-weight: bold;');
+      if (!quiet) {
+        console.log(`%c[蓝牙发送] 发送完成 (${mode})，耗时: ${(endTime - startTime).toFixed(2)}ms`, 'color: red; font-weight: bold;');
+      }
       return true;
     } catch (error) {
       console.error(`%c[蓝牙发送] 发送失败: ${error.message}`, 'color: red; background: yellow;');
@@ -187,6 +191,52 @@ export async function stuntAction(stuntType, dir = 1, param1 = 0, param2 = 0, sp
   return sendBluetoothData(
     data,
     `连续特技(0x2A) - ${labels[tCode] || tCode} dir:${dCode} p1:${p1} p2:${p2} spd:${spd}cm/s`,
+  );
+}
+
+// 虚拟遥控器连续速度指令 0x27 (PZStudio_VirtualRC)：机身速度环连续操控（松杆自动悬停，350ms 失联保护）
+// fwdPct/leftPct/upPct/yawPct: -100..+100 (+fwd前/+left左/+up上/+yaw逆时针左转)
+export async function sendVirtualRc(
+  fwdPct = 0,
+  leftPct = 0,
+  upPct = 0,
+  yawPct = 0,
+  maxVelXY = 65,
+  maxVelZ = 45,
+  maxYawDeg = 50,
+  active = true,
+) {
+  const clampPct = (v) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(-100, Math.min(100, Math.round(n)));
+  };
+  const clampByte = (v, min, max, fallback) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  };
+  const fwd = clampPct(fwdPct);
+  const left = clampPct(leftPct);
+  const up = clampPct(upPct);
+  const yaw = clampPct(yawPct);
+  const mxy = clampByte(maxVelXY, 20, 120, 65);
+  const mz = clampByte(maxVelZ, 20, 80, 45);
+  const myaw = clampByte(maxYawDeg, 20, 90, 50);
+  const flags = active ? 0x01 : 0x00;
+
+  const data = new Uint8Array(16);
+  data.set([
+    0xAA, 0xFA, 0x27,
+    fwd & 0xFF, left & 0xFF, up & 0xFF, yaw & 0xFF,
+    mxy, mz, myaw, flags,
+    0x00, 0x00, 0x00, 0x00,
+  ]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(
+    data,
+    `虚拟遥控(0x27) fwd:${fwd}% left:${left}% up:${up}% yaw:${yaw}% ${active ? 'ON' : 'STOP'}`,
+    { quiet: true },
   );
 }
 

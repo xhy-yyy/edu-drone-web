@@ -20,6 +20,7 @@ class WorkspaceController extends ChangeNotifier {
   bool busy = false;
   bool armed = false;
   bool flightRunLocked = true;
+  bool virtualRcOpen = false;
   bool executing = false;
   bool simulating = false;
   bool paused = false;
@@ -133,6 +134,55 @@ class WorkspaceController extends ChangeNotifier {
 
   void toggleFlightRunLock() {
     setFlightRunLocked(!flightRunLocked);
+  }
+
+  bool get isRealRcReady =>
+      connected != null && !flightRunLocked && !deviceSecurity.locked;
+
+  void setVirtualRcOpen(bool open) {
+    if (virtualRcOpen == open) return;
+    virtualRcOpen = open;
+    if (ready) {
+      invoke('setVirtualRcMode', open ? 'true' : 'false');
+    }
+    notifyListeners();
+  }
+
+  void toggleVirtualRc() {
+    setVirtualRcOpen(!virtualRcOpen);
+  }
+
+  void sendRcStick({
+    required int fwd,
+    required int left,
+    required int up,
+    required int yaw,
+    required int maxXY,
+    required int maxZ,
+    required int maxYaw,
+    required bool active,
+    double dtSec = 0.055,
+  }) {
+    if (!ready) return;
+    invoke(
+      'rcStick',
+      jsonEncode({
+        'fwd': fwd,
+        'left': left,
+        'up': up,
+        'yaw': yaw,
+        'maxXY': maxXY,
+        'maxZ': maxZ,
+        'maxYaw': maxYaw,
+        'active': active,
+        'dtSec': dtSec,
+      }),
+    );
+  }
+
+  void triggerRcAction(String action) {
+    if (!ready) return;
+    invoke('rcAction', action);
   }
 
   void togglePause() {
@@ -412,11 +462,12 @@ class WorkspaceController extends ChangeNotifier {
               WorkspaceSensor(s.key, s.name, readings[s.key] ?? s.value),
           ];
         }
-        _recordTrailPoint(executing || simulating, executing || simulating);
+        final rcOrRun = executing || simulating || virtualRcOpen;
+        _recordTrailPoint(rcOrRun, rcOrRun);
         telemetryTick.value++;
         return;
       case 'state':
-        final wasActive = executing || simulating;
+        final wasActive = executing || simulating || virtualRcOpen;
         ready = true;
         compatible = event['compatible'] == true;
         busy = event['busy'] == true;
@@ -475,7 +526,7 @@ class WorkspaceController extends ChangeNotifier {
         readings = (event['readings'] as Map).cast<String, num>();
         sensors = (event['sensors'] as List).map(WorkspaceSensor.from).toList();
         devices = (event['devices'] as List).map(WorkspaceDevice.from).toList();
-        _recordTrailPoint(wasActive, executing || simulating);
+        _recordTrailPoint(wasActive, executing || simulating || virtualRcOpen);
         telemetryTick.value++;
       case 'status':
         final msg = event['message'] as String;

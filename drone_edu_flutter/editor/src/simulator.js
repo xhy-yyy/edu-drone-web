@@ -322,7 +322,16 @@ export function createSimulator(state, editor, showStatus, update) {
     }
   }
 
+  let rcAnimTimer = null;
+  function stopRcSimAnim() {
+    if (rcAnimTimer) {
+      clearInterval(rcAnimTimer);
+      rcAnimTimer = null;
+    }
+  }
+
   function resetSimulator(silent = false) {
+    stopRcSimAnim();
     stopSimulation(true);
     resetSimStateValues();
     updateSimData({
@@ -1175,6 +1184,178 @@ export function createSimulator(state, editor, showStatus, update) {
     }
   }
 
+  const rcSimStep = ({
+    fwd = 0,
+    left = 0,
+    up = 0,
+    yaw = 0,
+    maxXY = 65,
+    maxZ = 45,
+    maxYaw = 50,
+    active = true,
+    dtSec = 0.055,
+  } = {}) => {
+    if (simulating) return;
+    if (!active) {
+      if (!rcAnimTimer) {
+        updateSimData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+      }
+      return;
+    }
+    if (rcAnimTimer) return;
+
+    const dt = Math.max(0.015, Math.min(0.12, Number(dtSec) || 0.055));
+    let fx = Math.max(-1, Math.min(1, (Number(fwd) || 0) / 100));
+    let ly = Math.max(-1, Math.min(1, (Number(left) || 0) / 100));
+    const norm = Math.hypot(fx, ly);
+    if (norm > 1) {
+      fx /= norm;
+      ly /= norm;
+    }
+    const uz = Math.max(-1, Math.min(1, (Number(up) || 0) / 100));
+    const yr = Math.max(-1, Math.min(1, (Number(yaw) || 0) / 100));
+
+    // 地面直接推上升油门可自动离地起飞
+    if (!simState.airborne) {
+      if (uz > 0.1) {
+        simState.airborne = true;
+        if (simState.alt < 0.18) simState.alt = 0.18;
+      } else {
+        updateSimData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
+        return;
+      }
+    }
+
+    const vxyM = Math.max(0.2, Math.min(1.2, (Number(maxXY) || 65) / 100));
+    const vzM = Math.max(0.2, Math.min(0.8, (Number(maxZ) || 45) / 100));
+    const vyawDeg = Math.max(20, Math.min(90, Number(maxYaw) || 50));
+
+    const rad = (simState.yaw * Math.PI) / 180;
+    const fwdStep = fx * vxyM * dt;
+    const leftStep = ly * vxyM * dt;
+    simState.x += Math.sin(rad) * fwdStep - Math.cos(rad) * leftStep;
+    simState.y += Math.cos(rad) * fwdStep + Math.sin(rad) * leftStep;
+    simState.alt = Math.max(0.18, Math.min(FW.MAX_HEIGHT_M - 0.1, simState.alt + uz * vzM * dt));
+    // +yawPct = 逆时针(左转)，3D 舞台 gyroZ/viewYaw 顺时针为正
+    simState.yaw = (((simState.yaw - yr * vyawDeg * dt) % 360) + 360) % 360;
+
+    const speedMs = Math.hypot(fx * vxyM, ly * vxyM, uz * vzM);
+    const leanMax = 15;
+    updateSimData({
+      opticalFlowX: simState.x,
+      opticalFlowY: simState.y,
+      laserHeight: simState.alt,
+      pressureAltitude: simState.alt,
+      gyroZ: simState.yaw,
+      simPitch: -fx * leanMax,
+      simRoll: -ly * leanMax,
+      simSpeed: speedMs,
+      voltage: Math.max(3.60, simState.voltage - speedMs * dt * 0.0008),
+    });
+  };
+
+  const runRcSimAnim = (durationMs, onFrame, onDone) => {
+    stopSimulation(true);
+    stopRcSimAnim();
+    const startAt = performance.now();
+    const dur = Math.max(120, durationMs);
+    rcAnimTimer = setInterval(() => {
+      const frac = Math.min(1, (performance.now() - startAt) / dur);
+      onFrame(frac);
+      if (frac >= 1) {
+        stopRcSimAnim();
+        onDone?.();
+      }
+    }, 24);
+  };
+
+  const rcSimTakeoff = (heightCm = 90) => {
+    const targetM = Math.max(0.2, Math.min(FW.MAX_HEIGHT_M, (Number(heightCm) || 90) / 100));
+    const startAlt = simState.alt;
+    simState.airborne = true;
+    const durMs = Math.max(450, (Math.abs(targetM - startAlt) / 0.75) * 1000);
+    showStatus({ zh: `🎮 [3D 仿真遥控] 起飞至 ${Math.round(targetM * 100)}cm`, en: `[3D RC Sim] Takeoff to ${Math.round(targetM * 100)}cm` }, 'info');
+    runRcSimAnim(
+      durMs,
+      (frac) => {
+        const ease = 0.5 - 0.5 * Math.cos(Math.PI * frac);
+        simState.alt = startAlt + (targetM - startAlt) * ease;
+        updateSimData({
+          opticalFlowX: simState.x,
+          opticalFlowY: simState.y,
+          laserHeight: simState.alt,
+          pressureAltitude: simState.alt,
+          gyroZ: simState.yaw,
+          simPitch: 0,
+          simRoll: 0,
+          simSpeed: frac < 1 ? 0.65 : 0,
+        });
+      },
+      () => {
+        simState.alt = targetM;
+        updateSimData({ laserHeight: targetM, pressureAltitude: targetM, simSpeed: 0 });
+      },
+    );
+  };
+
+  const rcSimLand = () => {
+    const startAlt = simState.alt;
+    const durMs = Math.max(380, (startAlt / 0.55) * 1000);
+    showStatus({ zh: '🛬 [3D 仿真遥控] 降落中…', en: '[3D RC Sim] Landing…' }, 'info');
+    runRcSimAnim(
+      durMs,
+      (frac) => {
+        const ease = 0.5 - 0.5 * Math.cos(Math.PI * frac);
+        simState.alt = Math.max(0, startAlt * (1 - ease));
+        updateSimData({
+          laserHeight: simState.alt,
+          pressureAltitude: simState.alt,
+          simPitch: 0,
+          simRoll: 0,
+          simSpeed: frac < 1 ? 0.45 : 0,
+        });
+      },
+      () => {
+        simState.alt = 0;
+        simState.airborne = false;
+        updateSimData({ laserHeight: 0, pressureAltitude: 0, simPitch: 0, simRoll: 0, simSpeed: 0 });
+        showStatus({ zh: '✅ [3D 仿真遥控] 已平稳落地', en: '[3D RC Sim] Landed' }, 'success');
+      },
+    );
+  };
+
+  const rcSimFlip = (dir = 'back') => {
+    if (!simState.airborne || simState.alt < 0.2) {
+      showStatus({ zh: '⚠️ 请先按空格键起飞后再执行空翻', en: 'Take off first before flipping' }, 'warning');
+      return;
+    }
+    const labels = { back: '后空翻', front: '前空翻', left: '左空翻', right: '右空翻' };
+    showStatus({ zh: `🤸 [3D 仿真遥控] ${labels[dir] || '后空翻'}！`, en: `[3D RC Sim] ${dir} flip!` }, 'info');
+    const baseAlt = simState.alt;
+    const isPitch = dir === 'back' || dir === 'front';
+    const spinSign = (dir === 'front' || dir === 'left') ? -1 : 1;
+    runRcSimAnim(
+      760,
+      (frac) => {
+        const arc = Math.sin(frac * Math.PI);
+        const curAlt = Math.max(0.25, Math.min(FW.MAX_HEIGHT_M, baseAlt + 0.16 * arc));
+        const deg = spinSign * 360 * frac;
+        simState.alt = curAlt;
+        updateSimData({
+          laserHeight: curAlt,
+          pressureAltitude: curAlt,
+          simPitch: isPitch ? deg : 0,
+          simRoll: isPitch ? 0 : deg,
+          simSpeed: 1.2,
+        });
+      },
+      () => {
+        simState.alt = baseAlt;
+        updateSimData({ laserHeight: baseAlt, pressureAltitude: baseAlt, simPitch: 0, simRoll: 0, simSpeed: 0 });
+      },
+    );
+  };
+
   return {
     isSimulating,
     isPaused,
@@ -1187,5 +1368,10 @@ export function createSimulator(state, editor, showStatus, update) {
     resumeSimulation,
     stepSimulation,
     resetSimulator,
+    rcSimStep,
+    rcSimTakeoff,
+    rcSimLand,
+    rcSimFlip,
+    stopRcSimAnim,
   };
 }

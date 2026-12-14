@@ -120,6 +120,9 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 	TIME stunt_start_time;
 	TIME stunt_settle_time;
 	auto abort_stunt_to_safe = [&]() {
+		PZStudio_ResetVirtualRC();
+		if( studio_msg.cmd == 16 )
+			studio_msg.cmd = 0;
 		if( stunt_stage != 0 )
 		{
 			stunt_stage = 0;
@@ -230,6 +233,8 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 				if( flip_stage == 0 || msg.cmd == 12 ) {
 					if( stunt_stage != 0 && msg.cmd != 15 )
 						stunt_stage = 0;
+					if( msg.cmd != 16 )
+						PZStudio_ResetVirtualRC();
 					memcpy((uint8_t *)&studio_msg, (uint8_t *)&msg, sizeof(ModeMsg));
 				}
 			}
@@ -2097,7 +2102,70 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							}
 							break;
 						}
+						case 16: {		// 键盘/虚拟双摇杆连续遥控（0x27 PZStudio_VirtualRC，350ms 断链自动锁点悬停）
+							double vrc_vx = 0, vrc_vy = 0, vrc_vz = 0, vrc_yaw = 0, vrc_age = 9.9;
+							if( !PZStudio_GetVirtualRC(&vrc_vx, &vrc_vy, &vrc_vz, &vrc_yaw, &vrc_age) || vrc_age > 0.35 )
+							{
+								PZStudio_ResetVirtualRC();
+								Position_Control_set_XYLock();
+								Position_Control_set_ZLock();
+								Attitude_Control_set_YawLock();
+								studio_msg.cmd = 0;
+								break;
+							}
+
+							bool cur_in_flight = false;
+							get_is_inFlight(&cur_in_flight);
+							if( !cur_in_flight )
+							{
+								Position_Control_set_XYLock();
+								Position_Control_set_ZLock();
+								Attitude_Control_set_YawLock();
+								break;
+							}
+
+							// 水平前后/左右速度闭环（机身 FLU 系，松杆自动刹车锁点）
+							if( fabs(vrc_vx) > 0.5 || fabs(vrc_vy) > 0.5 )
+								Position_Control_set_TargetVelocityBodyHeadingXY_AngleLimit( vrc_vx, vrc_vy, -1, -1, 0.02 );
+							else
+								Position_Control_set_XYLock();
+
+							// 垂直升降速度闭环（带实测激光防撞顶与防触地保护）
+							Position_Sensor vrc_laser;
+							bool has_laser = GetPositionSensor( 15, &vrc_laser ) && vrc_laser.data.available;
+							if( vrc_vz > 0.5 )
+							{
+								if( has_laser && vrc_laser.data.position.z >= maxHeight - 10.0 )
+									Position_Control_set_ZLock();
+								else
+									Position_Control_set_TargetVelocityZ( vrc_vz, 0.02 );
+							}
+							else if( vrc_vz < -0.5 )
+							{
+								if( has_laser && vrc_laser.data.position.z <= 18.0 )
+									Position_Control_set_ZLock();
+								else
+									Position_Control_set_TargetVelocityZ( vrc_vz, 0.02 );
+							}
+							else
+							{
+								Position_Control_set_ZLock();
+							}
+
+							// 偏航角速度闭环（松杆自动锁航向）
+							if( fabs(vrc_yaw) > 0.02 )
+								Attitude_Control_set_Target_YawRate( vrc_yaw, 0.02 );
+							else
+								Attitude_Control_set_YawLock();
+							break;
+						}
 						default: {
+							double vrc_age = 9.9;
+							if( PZStudio_GetVirtualRC(0, 0, 0, 0, &vrc_age) && vrc_age <= 0.35 )
+							{
+								studio_msg.cmd = 16;
+								break;
+							}
 							Position_Control_set_ZLock();
 							Position_Control_set_XYLock();
 							Attitude_Control_set_YawLock();
@@ -2707,7 +2775,70 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							break;
 						}
 						
+						case 16: {		// 键盘/虚拟双摇杆连续遥控（0x27 PZStudio_VirtualRC，350ms 断链自动锁点悬停）
+							double vrc_vx = 0, vrc_vy = 0, vrc_vz = 0, vrc_yaw = 0, vrc_age = 9.9;
+							if( !PZStudio_GetVirtualRC(&vrc_vx, &vrc_vy, &vrc_vz, &vrc_yaw, &vrc_age) || vrc_age > 0.35 )
+							{
+								PZStudio_ResetVirtualRC();
+								Position_Control_set_XYLock();
+								Position_Control_set_ZLock();
+								Attitude_Control_set_YawLock();
+								studio_msg.cmd = 0;
+								break;
+							}
+
+							bool cur_in_flight = false;
+							get_is_inFlight(&cur_in_flight);
+							if( !cur_in_flight )
+							{
+								Position_Control_set_XYLock();
+								Position_Control_set_ZLock();
+								Attitude_Control_set_YawLock();
+								break;
+							}
+
+							// 水平前后/左右速度闭环（机身 FLU 系，松杆自动刹车锁点）
+							if( fabs(vrc_vx) > 0.5 || fabs(vrc_vy) > 0.5 )
+								Position_Control_set_TargetVelocityBodyHeadingXY_AngleLimit( vrc_vx, vrc_vy, -1, -1, 0.02 );
+							else
+								Position_Control_set_XYLock();
+
+							// 垂直升降速度闭环（带实测激光防撞顶与防触地保护）
+							Position_Sensor vrc_laser;
+							bool has_laser = GetPositionSensor( 15, &vrc_laser ) && vrc_laser.data.available;
+							if( vrc_vz > 0.5 )
+							{
+								if( has_laser && vrc_laser.data.position.z >= maxHeight - 10.0 )
+									Position_Control_set_ZLock();
+								else
+									Position_Control_set_TargetVelocityZ( vrc_vz, 0.02 );
+							}
+							else if( vrc_vz < -0.5 )
+							{
+								if( has_laser && vrc_laser.data.position.z <= 18.0 )
+									Position_Control_set_ZLock();
+								else
+									Position_Control_set_TargetVelocityZ( vrc_vz, 0.02 );
+							}
+							else
+							{
+								Position_Control_set_ZLock();
+							}
+
+							// 偏航角速度闭环（松杆自动锁航向）
+							if( fabs(vrc_yaw) > 0.02 )
+								Attitude_Control_set_Target_YawRate( vrc_yaw, 0.02 );
+							else
+								Attitude_Control_set_YawLock();
+							break;
+						}
 						default: {
+							double vrc_age = 9.9;
+							if( PZStudio_GetVirtualRC(0, 0, 0, 0, &vrc_age) && vrc_age <= 0.35 )
+							{
+								studio_msg.cmd = 16;
+								break;
+							}
 							Position_Control_set_ZLock();
 							Position_Control_set_XYLock();
 							Attitude_Control_set_YawLock();

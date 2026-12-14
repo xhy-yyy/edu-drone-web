@@ -835,4 +835,104 @@ void main() {
       expect(afterUpH, lessThan(beforeH - 50));
     },
   );
+
+  testWidgets(
+    'keyboard RC HUD opens, maps WASD + Arrows in Mode 2 / Mode 1, and sends stop on release',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      late WorkspaceController captured;
+      final invoked = <(String, String?)>[];
+
+      await tester.pumpWidget(
+        DroneEduApp(
+          editorBuilder: (controller) {
+            captured = controller;
+            controller.sender = (action, value) => invoked.add((action, value));
+            return const SizedBox();
+          },
+        ),
+      );
+
+      captured.receive(
+        jsonEncode({
+          'event': 'state',
+          'compatible': true,
+          'busy': false,
+          'executing': false,
+          'simulating': false,
+          'blockCount': 1,
+          'canUndo': false,
+          'canRedo': false,
+          'connected': null,
+          'readings': {'voltage': 0, 'laserHeight': 0.0, 'gyroZ': 0},
+          'sensors': [],
+          'devices': [],
+        }),
+      );
+      await tester.pumpAndSettle();
+
+      // Open Keyboard RC HUD from toolbar
+      await tester.tap(find.text('遥控'));
+      await tester.pumpAndSettle();
+      expect(find.text('3D 仿真遥控'), findsOneWidget);
+      expect(invoked, contains(('setVirtualRcMode', 'true')));
+
+      // Press Space -> takeoff action
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(invoked, contains(('rcAction', 'takeoff')));
+
+      // Simultaneous W (up) + ArrowUp (fwd) in Mode 2 (美国手)
+      invoked.clear();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyW);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      final stickFrames = invoked
+          .where((e) => e.$1 == 'rcStick')
+          .map((e) => (jsonDecode(e.$2!) as Map).cast<String, dynamic>())
+          .toList();
+      expect(stickFrames, isNotEmpty);
+      expect(stickFrames.last['active'], isTrue);
+      expect(stickFrames.last['up'], 100);
+      expect(stickFrames.last['fwd'], 100);
+
+      // Releasing both keys immediately sends active=false hover stop
+      invoked.clear();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      final stopFrames = invoked
+          .where((e) => e.$1 == 'rcStick')
+          .map((e) => (jsonDecode(e.$2!) as Map).cast<String, dynamic>())
+          .toList();
+      expect(stopFrames, isNotEmpty);
+      expect(stopFrames.last['active'], isFalse);
+
+      // Switch to Mode 1 (日本手): W -> fwd, ArrowUp -> up
+      await tester.tap(find.text('日本手'));
+      await tester.pumpAndSettle();
+      invoked.clear();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyW);
+      await tester.pump();
+      final m1 = (jsonDecode(
+        invoked.lastWhere((e) => e.$1 == 'rcStick').$2!,
+      ) as Map)
+          .cast<String, dynamic>();
+      expect(m1['fwd'], 100);
+      expect(m1['up'], 0);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
+      await tester.pump();
+
+      // Close RC HUD
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('3D 仿真遥控'), findsNothing);
+      expect(invoked, contains(('setVirtualRcMode', 'false')));
+    },
+  );
 }

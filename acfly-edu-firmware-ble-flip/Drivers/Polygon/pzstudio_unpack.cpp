@@ -214,6 +214,36 @@ static bool bleSecLoaded = false;
 static bool bleSessionAuthed = false;
 static TIME bleLastPktTime;
 
+// 虚拟键盘遥控 0x27 共享状态（带 350ms 断链看门狗，断连或失焦自动归零悬停）
+static volatile bool vrcActive = false;
+static volatile double vrcVxFwd = 0.0;
+static volatile double vrcVyLeft = 0.0;
+static volatile double vrcVzUp = 0.0;
+static volatile double vrcYawRadS = 0.0;
+static TIME vrcLastTime;
+
+bool PZStudio_GetVirtualRC(double* vx_fwd, double* vy_left, double* vz_up, double* yaw_rad_s, double* age_s)
+{
+	if( !vrcActive )
+		return false;
+	double dt = vrcLastTime.get_pass_time();
+	if( vx_fwd )    *vx_fwd    = vrcVxFwd;
+	if( vy_left )   *vy_left   = vrcVyLeft;
+	if( vz_up )     *vz_up     = vrcVzUp;
+	if( yaw_rad_s ) *yaw_rad_s = vrcYawRadS;
+	if( age_s )     *age_s     = dt;
+	return true;
+}
+
+void PZStudio_ResetVirtualRC(void)
+{
+	vrcActive = false;
+	vrcVxFwd = 0.0;
+	vrcVyLeft = 0.0;
+	vrcVzUp = 0.0;
+	vrcYawRadS = 0.0;
+}
+
 static void PZStudio_SendRaw(PZStudioCMD cmd, const uint8_t payload[12])
 {
 	PZStudioPack resp;
@@ -499,7 +529,7 @@ void PZStudio_unpack(uint8_t *data, int len) {
 			}
 		}
 
-		if(pack->cmd != PZStudio_PictureSend)
+		if(pack->cmd != PZStudio_PictureSend && pack->cmd != PZStudio_VirtualRC)
 			PZStudio_Ack((PZStudioCMD)pack->cmd, 0);
 		
 		switch(pack->cmd) 
@@ -721,6 +751,62 @@ void PZStudio_unpack(uint8_t *data, int len) {
 			case PZStudio_RGB: {		//设置飞机大灯RGB	
 				setLedManualCtrl(pack->data[3], pack->data[4], pack->data[5], false, 0 );
 				PZStudio_Ack(PZStudio_RGB, 1);
+				break;
+			}
+			case PZStudio_VirtualRC: {	//键盘/虚拟双摇杆连续遥控（流式无回包，350ms超时自动悬停）
+				int8_t fwd_pct  = (int8_t)pack->data[0];
+				int8_t left_pct = (int8_t)pack->data[1];
+				int8_t up_pct   = (int8_t)pack->data[2];
+				int8_t yaw_pct  = (int8_t)pack->data[3];
+				uint8_t max_xy  = pack->data[4];
+				uint8_t max_z   = pack->data[5];
+				uint8_t max_yaw = pack->data[6];
+				uint8_t flags   = pack->data[7];
+
+				if( !(flags & 0x01) )
+				{
+					PZStudio_ResetVirtualRC();
+					break;
+				}
+
+				if( fwd_pct > 100 ) fwd_pct = 100;
+				else if( fwd_pct < -100 ) fwd_pct = -100;
+				if( left_pct > 100 ) left_pct = 100;
+				else if( left_pct < -100 ) left_pct = -100;
+				if( up_pct > 100 ) up_pct = 100;
+				else if( up_pct < -100 ) up_pct = -100;
+				if( yaw_pct > 100 ) yaw_pct = 100;
+				else if( yaw_pct < -100 ) yaw_pct = -100;
+
+				double v_xy_lim  = (max_xy >= 20 && max_xy <= 120) ? (double)max_xy : 65.0;
+				double v_z_lim   = (max_z  >= 20 && max_z  <= 80)  ? (double)max_z  : 45.0;
+				double yaw_lim_d = (max_yaw >= 20 && max_yaw <= 90) ? (double)max_yaw : 50.0;
+
+				// 水平斜飞矢量归一化，避免同时按 前+左 合成速度超 1.414x
+				double fx = (double)fwd_pct * 0.01;
+				double ly = (double)left_pct * 0.01;
+				double xy_norm = safe_sqrt(fx * fx + ly * ly);
+				if( xy_norm > 1.0 )
+				{
+					fx /= xy_norm;
+					ly /= xy_norm;
+				}
+
+				bool was_active = vrcActive;
+				vrcVxFwd   = fx * v_xy_lim;
+				vrcVyLeft  = ly * v_xy_lim;
+				vrcVzUp    = ((double)up_pct * 0.01) * v_z_lim;
+				vrcYawRadS = degree2rad(((double)yaw_pct * 0.01) * yaw_lim_d);
+				vrcLastTime = TIME::now();
+				vrcActive = true;
+
+				if( !was_active )
+				{
+					ModeMsg msg;
+					msg.cmd_type = 3;
+					msg.cmd = 16;
+					SendMsgToMode( msg, 0.02 );
+				}
 				break;
 			}
 			case PZStudio_WayPoint_1: {	//向 前/后/左/右/上/下 飞 -- cm

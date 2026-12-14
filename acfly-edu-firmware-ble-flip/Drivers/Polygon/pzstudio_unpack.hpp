@@ -24,6 +24,7 @@ typedef enum {
 	PZStudio_Rotate				= 0x25,
 	PZStudio_Speed				= 0x28,
 	PZStudio_RGB				= 0x26,
+	PZStudio_VirtualRC			= 0x27,		//键盘/虚拟双摇杆连续遥控（速度+偏航角速度流，350ms超时自动锁点悬停）
 	PZStudio_WayPoint_1			= 0x23,		//方向控制
 	PZStudio_WayPoint_2			= 0x24,		//飞航点控制
 	PZStudio_WayPoint_3			= 0x51,		//速度控制
@@ -66,6 +67,8 @@ typedef struct __attribute__((packed)) {
 void PZStudio_AckFindAtage(uint8_t data);
 void PZStudio_Ack(PZStudioCMD cmd, uint8_t data);
 void PZStudio_unpack(uint8_t *data,int len);
+bool PZStudio_GetVirtualRC(double* vx_fwd, double* vy_left, double* vz_up, double* yaw_rad_s, double* age_s);
+void PZStudio_ResetVirtualRC(void);
 
 
 #endif

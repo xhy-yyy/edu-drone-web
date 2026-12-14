@@ -515,4 +515,10 @@ test('0x2A continuous stunt protocol encodes all 6 stunt types and safety clamps
 
   await protocol.bleAuthResetPin();
   assert.deepEqual(sent.at(-1), packet(0xe1, [0x06, 10, ...Array(10).fill(0x30)]));
+
+  // 0x27 Virtual RC signed int8 stick encoding, clamping & stop flag
+  await protocol.sendVirtualRc(100, -100, 50, -50, 95, 60, 70, true);
+  assert.deepEqual(sent.at(-1), packet(0x27, [100, 156, 50, 206, 95, 60, 70, 1]));
+  await protocol.sendVirtualRc(250, -300, 0, 0, 500, 5, 120, false);
+  assert.deepEqual(sent.at(-1), packet(0x27, [100, 156, 0, 0, 120, 20, 90, 0]));
 });

@@ -13,6 +13,7 @@ import 'workspace/block_guide.dart';
 import 'workspace/drone_3d_arena.dart';
 import 'workspace/drone_stage.dart';
 import 'workspace/editor_view.dart';
+import 'workspace/rc_controller_overlay.dart';
 import 'workspace/workspace.dart';
 
 const _orientationChannel = EventChannel(
@@ -3276,6 +3277,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
   /// 在此将按键直接转发给 Blockly 引擎，并阻止空格/方向键误触 Flutter 按钮。
   bool _onWorkspaceKey(KeyEvent event) {
     if (!mounted || !controller.ready) return false;
+    if (controller.virtualRcOpen) return false;
     if (controller.modalOverlayOpen.value) return false;
     final focusWidget = FocusManager.instance.primaryFocus?.context?.widget;
     if (focusWidget is EditableText) return false;
@@ -3298,6 +3300,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
     if (!mounted) return;
     ModalRoute<dynamic>? arenaRoute;
     bool onArenaKey(KeyEvent event) {
+      if (controller.virtualRcOpen) return false;
       final mapped = _mapBlocklyKey(event);
       if (mapped == null) return false;
       final arenaIsCurrent = arenaRoute?.isCurrent == true;
@@ -3526,6 +3529,21 @@ class _WorkspacePageState extends State<WorkspacePage> {
                         ],
                         IconButton(
                           visualDensity: VisualDensity.compact,
+                          tooltip: text('键盘/双摇杆遥控器', 'Keyboard / Dual-Stick RC'),
+                          onPressed: () {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            controller.toggleVirtualRc();
+                          },
+                          icon: Icon(
+                            Icons.sports_esports_rounded,
+                            size: 19,
+                            color: controller.virtualRcOpen
+                                ? const Color(0xFF0284C7)
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
                           tooltip: text('虚拟按键条', 'Virtual keypad'),
                           onPressed: () => setModalState(
                             () => manualVirtualKeys = !manualVirtualKeys,
@@ -3554,46 +3572,58 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: const Color(0xFFBAE6FD)),
                         ),
-                        child: Drone3DArena(
-                          x: x,
-                          y: y,
-                          altitude: alt,
-                          headingDeg: heading,
-                          pitchDeg: pitch,
-                          rollDeg: roll,
-                          speedMs: speedMs,
-                          connected: connected,
-                          armed: controller.armed,
-                          executing: controller.executing,
-                          simulating: controller.simulating,
-                          demoTagId: controller.vision.demoTagId,
-                          onEditDemoTag: _editSimCameraTarget,
-                          simCameraMode: controller.vision.simCameraMode,
-                          simVisualDetected: _simVisualDetected,
-                          allowIdleDemoTag: true,
-                          ledColor: ledColor,
-                          trail: controller.flightTrail,
-                          timeScale: controller.simTimeScale,
-                          onTimeScaleChanged: controller.setSimTimeScale,
-                          scenePreset: controller.arenaPreset,
-                          onScenePresetChanged: controller.setArenaPreset,
-                          activeCommand: controller.simCommand,
-                          zh: controller.zh,
-                          statusLabel: controller.paused
-                              ? text('已暂停', 'Paused')
-                              : controller.simulating
-                              ? text('模拟中', 'Simulating')
-                              : (connected && alt > 0.06)
-                              ? text('飞行中', 'Flying')
-                              : (connected && controller.armed)
-                              ? text('已解锁', 'Armed')
-                              : controller.executing
-                              ? text('执行中', 'Running')
-                              : connected
-                              ? text('已连接', 'Connected')
-                              : text('待机', 'Ready'),
-                          onClearTrail: controller.clearTrail,
-                          onResetSim: controller.resetSimulation,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: Drone3DArena(
+                                x: x,
+                                y: y,
+                                altitude: alt,
+                                headingDeg: heading,
+                                pitchDeg: pitch,
+                                rollDeg: roll,
+                                speedMs: speedMs,
+                                connected: connected,
+                                armed: controller.armed,
+                                executing: controller.executing,
+                                simulating: controller.simulating,
+                                demoTagId: controller.vision.demoTagId,
+                                onEditDemoTag: _editSimCameraTarget,
+                                simCameraMode: controller.vision.simCameraMode,
+                                simVisualDetected: _simVisualDetected,
+                                allowIdleDemoTag: true,
+                                ledColor: ledColor,
+                                trail: controller.flightTrail,
+                                timeScale: controller.simTimeScale,
+                                onTimeScaleChanged: controller.setSimTimeScale,
+                                scenePreset: controller.arenaPreset,
+                                onScenePresetChanged: controller.setArenaPreset,
+                                activeCommand: controller.simCommand,
+                                zh: controller.zh,
+                                statusLabel: controller.paused
+                                    ? text('已暂停', 'Paused')
+                                    : controller.simulating
+                                    ? text('模拟中', 'Simulating')
+                                    : (connected && alt > 0.06)
+                                    ? text('飞行中', 'Flying')
+                                    : (connected && controller.armed)
+                                    ? text('已解锁', 'Armed')
+                                    : controller.executing
+                                    ? text('执行中', 'Running')
+                                    : connected
+                                    ? text('已连接', 'Connected')
+                                    : text('待机', 'Ready'),
+                                onClearTrail: controller.clearTrail,
+                                onResetSim: controller.resetSimulation,
+                              ),
+                            ),
+                            if (controller.virtualRcOpen)
+                              RcControllerOverlay(
+                                controller: controller,
+                                onClose: () =>
+                                    controller.setVirtualRcOpen(false),
+                              ),
+                          ],
                         ),
                       ),
                     ),
@@ -3730,6 +3760,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
   }
 
   Future<void> _handleBackPressed() async {
+    if (controller.virtualRcOpen) {
+      controller.setVirtualRcOpen(false);
+      return;
+    }
     if (showBluetooth) {
       setState(() => showBluetooth = false);
       return;
@@ -3920,6 +3954,26 @@ class _WorkspacePageState extends State<WorkspacePage> {
             tooltip: text('积木参数手册', 'Block parameter guide'),
             compact: true,
             onPressed: _showBlockGuideDialog,
+          ),
+          _FileToolButton(
+            icon: Icons.sports_esports_rounded,
+            label: text('遥控', 'RC'),
+            tooltip: text(
+              '键盘 / 双摇杆模拟遥控器 (WASD + 方向键)',
+              'Keyboard / Dual-Stick RC (WASD + Arrows)',
+            ),
+            compact: tight,
+            highlighted: controller.virtualRcOpen,
+            onPressed: controller.ready
+                ? () {
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    final nextOpen = !controller.virtualRcOpen;
+                    controller.setVirtualRcOpen(nextOpen);
+                    if (nextOpen && !showCompactPanel) {
+                      setState(() => showCompactPanel = true);
+                    }
+                  }
+                : null,
           ),
         ],
       ),
@@ -5559,6 +5613,12 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     );
                   },
                 ),
+                if (controller.virtualRcOpen &&
+                    !controller.modalOverlayOpen.value)
+                  RcControllerOverlay(
+                    controller: controller,
+                    onClose: () => controller.setVirtualRcOpen(false),
+                  ),
                 Positioned(
                   left: 14,
                   bottom: 16,
