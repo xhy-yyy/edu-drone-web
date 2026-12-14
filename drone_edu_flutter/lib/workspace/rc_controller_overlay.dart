@@ -267,11 +267,6 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
         _c.triggerRcAction('land');
         return true;
       }
-      if (key == LogicalKeyboardKey.keyF) {
-        _clearAndStop();
-        _c.triggerRcAction('flip_back');
-        return true;
-      }
       if (key == LogicalKeyboardKey.escape) {
         _clearAndStop();
         _c.triggerRcAction('stop');
@@ -281,7 +276,6 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
     if (event is KeyRepeatEvent || event is KeyUpEvent) {
       if (key == LogicalKeyboardKey.space ||
           key == LogicalKeyboardKey.keyL ||
-          key == LogicalKeyboardKey.keyF ||
           key == LogicalKeyboardKey.escape) {
         return true;
       }
@@ -577,17 +571,6 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
                                       },
                                     ),
                                     _RcActionPill(
-                                      icon: Icons.loop_rounded,
-                                      label: _t('后空翻', 'Flip'),
-                                      shortcut: 'F',
-                                      color: const Color(0xFF8B5CF6),
-                                      compact: compact,
-                                      onTap: () {
-                                        _clearAndStop();
-                                        _c.triggerRcAction('flip_back');
-                                      },
-                                    ),
-                                    _RcActionPill(
                                       icon: Icons.power_settings_new_rounded,
                                       label: _t('急停', 'STOP'),
                                       shortcut: 'Esc',
@@ -604,12 +587,12 @@ class _RcControllerOverlayState extends State<RcControllerOverlay>
                                 Text(
                                   isMode2
                                       ? _t(
-                                          'W/S 升降 · A/D 转向 · ↑↓←→ 前后左右 · 松手自动悬停',
-                                          'W/S Alt · A/D Yaw · Arrows Move · Auto-Hover on Release',
+                                          'W/S 升降(到底上锁) · A/D 转向 · ↑↓←→ 前后左右 · 松手悬停',
+                                          'W/S Alt (Hold Down to Disarm) · A/D Yaw · Arrows Move',
                                         )
                                       : _t(
-                                          'W/S 前后 · A/D 转向 · ↑/↓ 升降 · ←/→ 左右 · 松手悬停',
-                                          'W/S Pitch · A/D Yaw · Up/Dn Alt · L/R Roll',
+                                          'W/S 前后 · A/D 转向 · ↑/↓ 升降(到底上锁) · ←/→ 左右',
+                                          'W/S Pitch · A/D Yaw · Up/Dn Alt (Disarm) · L/R Roll',
                                         ),
                                   textAlign: TextAlign.center,
                                   style: TextStyle(

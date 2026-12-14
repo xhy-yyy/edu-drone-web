@@ -502,7 +502,7 @@ function mount(container, onEvent, platform = {}) {
     }
     // 自定义按键弹窗 / 数字键盘 / 文本弹窗打开时，把所有按键让给弹窗自身处理，避免触发飞机或吞掉方向键
     if (isCustomDialogOpen()) return;
-    // 虚拟遥控器模式开启时，由 Flutter 遥控 HUD 独占键盘输入（WASD + 方向键 + 空格/L/F/Esc）
+    // 虚拟遥控器模式开启时，由 Flutter 遥控 HUD 独占键盘输入（WASD + 方向键 + 空格/L/Esc）
     if (virtualRcActive) return;
     // When a Flutter modal overlay (e.g. Fullscreen 3D Arena) is open on Web,
     // Flutter's HardwareKeyboard handler forwards keys via actions.keyPress to avoid double triggers.
@@ -753,10 +753,6 @@ function mount(container, onEvent, platform = {}) {
       }
       if (act === 'land') {
         return useReal ? execution.rcLand(30) : simulator.rcSimLand();
-      }
-      if (act.startsWith('flip_')) {
-        const dir = act.slice(5) || 'back';
-        return useReal ? execution.rcFlip(dir) : simulator.rcSimFlip(dir);
       }
     },
     projectCreate(name) {

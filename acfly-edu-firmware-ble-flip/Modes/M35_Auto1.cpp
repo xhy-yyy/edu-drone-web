@@ -2102,10 +2102,12 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							}
 							break;
 						}
-						case 16: {		// 键盘/虚拟双摇杆连续遥控（0x27 PZStudio_VirtualRC，350ms 断链自动锁点悬停）
+						case 16: {		// 键盘/虚拟双摇杆连续遥控（0x27 PZStudio_VirtualRC，350ms 断链自动锁点悬停，下降触地自动上锁）
+							static uint16_t vrc_ground_ticks = 0;
 							double vrc_vx = 0, vrc_vy = 0, vrc_vz = 0, vrc_yaw = 0, vrc_age = 9.9;
 							if( !PZStudio_GetVirtualRC(&vrc_vx, &vrc_vy, &vrc_vz, &vrc_yaw, &vrc_age) || vrc_age > 0.35 )
 							{
+								vrc_ground_ticks = 0;
 								PZStudio_ResetVirtualRC();
 								Position_Control_set_XYLock();
 								Position_Control_set_ZLock();
@@ -2116,6 +2118,30 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 
 							bool cur_in_flight = false;
 							get_is_inFlight(&cur_in_flight);
+							Position_Sensor vrc_laser;
+							bool has_laser = GetPositionSensor( 15, &vrc_laser ) && vrc_laser.data.available;
+
+							// 模拟真遥控器拉低油门触地直接上锁：按住下降且已触地（激光 <= 7cm 或飞控判落地）维持 ~0.24s 自动停桨上锁
+							bool near_ground = (!cur_in_flight) || (has_laser && vrc_laser.data.position.z <= 7.0);
+							if( vrc_vz < -0.5 && near_ground )
+							{
+								vrc_ground_ticks++;
+								Position_Control_set_XYLock();
+								Attitude_Control_set_YawLock();
+								Position_Control_set_TargetVelocityZ( vrc_vz > -22.0 ? vrc_vz : -22.0, 0.02 );
+								if( vrc_ground_ticks >= 12 )
+								{
+									vrc_ground_ticks = 0;
+									PZStudio_ResetVirtualRC();
+									studio_msg.cmd = 0;
+									Attitude_Control_Disable();
+									xEventGroupClearBits(polygonEvents, (1<<0));
+									return MR_OK;
+								}
+								break;
+							}
+							vrc_ground_ticks = 0;
+
 							if( !cur_in_flight )
 							{
 								Position_Control_set_XYLock();
@@ -2130,9 +2156,7 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							else
 								Position_Control_set_XYLock();
 
-							// 垂直升降速度闭环（带实测激光防撞顶与防触地保护）
-							Position_Sensor vrc_laser;
-							bool has_laser = GetPositionSensor( 15, &vrc_laser ) && vrc_laser.data.available;
+							// 垂直升降速度闭环（上升带室内限高保护；下降离地 < 20cm 自动柔和减速着陆）
 							if( vrc_vz > 0.5 )
 							{
 								if( has_laser && vrc_laser.data.position.z >= maxHeight - 10.0 )
@@ -2142,10 +2166,10 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							}
 							else if( vrc_vz < -0.5 )
 							{
-								if( has_laser && vrc_laser.data.position.z <= 18.0 )
-									Position_Control_set_ZLock();
-								else
-									Position_Control_set_TargetVelocityZ( vrc_vz, 0.02 );
+								double desc_vz = vrc_vz;
+								if( has_laser && vrc_laser.data.position.z <= 20.0 && desc_vz < -22.0 )
+									desc_vz = -22.0;
+								Position_Control_set_TargetVelocityZ( desc_vz, 0.02 );
 							}
 							else
 							{
@@ -2775,10 +2799,12 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							break;
 						}
 						
-						case 16: {		// 键盘/虚拟双摇杆连续遥控（0x27 PZStudio_VirtualRC，350ms 断链自动锁点悬停）
+						case 16: {		// 键盘/虚拟双摇杆连续遥控（0x27 PZStudio_VirtualRC，350ms 断链自动锁点悬停，下降触地自动上锁）
+							static uint16_t vrc_ground_ticks = 0;
 							double vrc_vx = 0, vrc_vy = 0, vrc_vz = 0, vrc_yaw = 0, vrc_age = 9.9;
 							if( !PZStudio_GetVirtualRC(&vrc_vx, &vrc_vy, &vrc_vz, &vrc_yaw, &vrc_age) || vrc_age > 0.35 )
 							{
+								vrc_ground_ticks = 0;
 								PZStudio_ResetVirtualRC();
 								Position_Control_set_XYLock();
 								Position_Control_set_ZLock();
@@ -2789,6 +2815,30 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 
 							bool cur_in_flight = false;
 							get_is_inFlight(&cur_in_flight);
+							Position_Sensor vrc_laser;
+							bool has_laser = GetPositionSensor( 15, &vrc_laser ) && vrc_laser.data.available;
+
+							// 模拟真遥控器拉低油门触地直接上锁：按住下降且已触地（激光 <= 7cm 或飞控判落地）维持 ~0.24s 自动停桨上锁
+							bool near_ground = (!cur_in_flight) || (has_laser && vrc_laser.data.position.z <= 7.0);
+							if( vrc_vz < -0.5 && near_ground )
+							{
+								vrc_ground_ticks++;
+								Position_Control_set_XYLock();
+								Attitude_Control_set_YawLock();
+								Position_Control_set_TargetVelocityZ( vrc_vz > -22.0 ? vrc_vz : -22.0, 0.02 );
+								if( vrc_ground_ticks >= 12 )
+								{
+									vrc_ground_ticks = 0;
+									PZStudio_ResetVirtualRC();
+									studio_msg.cmd = 0;
+									Attitude_Control_Disable();
+									xEventGroupClearBits(polygonEvents, (1<<0));
+									return MR_OK;
+								}
+								break;
+							}
+							vrc_ground_ticks = 0;
+
 							if( !cur_in_flight )
 							{
 								Position_Control_set_XYLock();
@@ -2803,9 +2853,7 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							else
 								Position_Control_set_XYLock();
 
-							// 垂直升降速度闭环（带实测激光防撞顶与防触地保护）
-							Position_Sensor vrc_laser;
-							bool has_laser = GetPositionSensor( 15, &vrc_laser ) && vrc_laser.data.available;
+							// 垂直升降速度闭环（上升带室内限高保护；下降离地 < 20cm 自动柔和减速着陆）
 							if( vrc_vz > 0.5 )
 							{
 								if( has_laser && vrc_laser.data.position.z >= maxHeight - 10.0 )
@@ -2815,10 +2863,10 @@ ModeResult M35_Auto1::main_func( void* param1, uint32_t param2 )
 							}
 							else if( vrc_vz < -0.5 )
 							{
-								if( has_laser && vrc_laser.data.position.z <= 18.0 )
-									Position_Control_set_ZLock();
-								else
-									Position_Control_set_TargetVelocityZ( vrc_vz, 0.02 );
+								double desc_vz = vrc_vz;
+								if( has_laser && vrc_laser.data.position.z <= 20.0 && desc_vz < -22.0 )
+									desc_vz = -22.0;
+								Position_Control_set_TargetVelocityZ( desc_vz, 0.02 );
 							}
 							else
 							{

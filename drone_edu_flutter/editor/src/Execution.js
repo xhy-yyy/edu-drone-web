@@ -2484,7 +2484,8 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
       realPose.x += Math.sin(rad) * fwdStep - Math.cos(rad) * leftStep;
       realPose.y += Math.cos(rad) * fwdStep + Math.sin(rad) * leftStep;
       if (performance.now() - lastLaserSyncAt > 1500) {
-        realPose.alt = Math.max(0.18, Math.min(2.9, realPose.alt + uz * vzM * dt));
+        const descScale = (uz < 0 && realPose.alt <= 0.20) ? 0.5 : 1.0;
+        realPose.alt = Math.max(0.0, Math.min(2.9, realPose.alt + uz * vzM * descScale * dt));
       }
       // +yawPct = 逆时针(左转)，3D 舞台 viewYaw 顺时针为正，故减去
       realPose.yaw = (((realPose.yaw - yr * vyawDeg * dt) % 360) + 360) % 360;
@@ -2579,31 +2580,6 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     }
   };
 
-  const rcFlip = async (direction = 'back') => {
-    if (!isRealRcAllowed()) return;
-    if (rcActionBusy || isExecuting.value) return;
-    rcActionBusy = true;
-    try {
-      const labels = { back: '后空翻', front: '前空翻', left: '左空翻', right: '右空翻' };
-      const lbl = labels[direction] || '后空翻';
-      const curAltCm = Math.round(realPose.alt * 100);
-      if (performance.now() - lastLaserSyncAt < 2500 && curAltCm > 0 && curAltCm < 115) {
-        showStatus({ zh: `⚠️ 当前高度 ${curAltCm}cm 偏低，建议先推杆升至 ≥130cm 再执行${lbl}`, en: `Altitude ${curAltCm}cm too low for flip` }, 'warning');
-      } else {
-        showStatus({ zh: `🤸 遥控触发${lbl} (0x29)…`, en: `RC ${direction} flip…` }, 'info');
-      }
-      // 先松杆切回悬停稳定 120ms 再翻滚，避免带横向初速度侧偏
-      await DroneProtocol.sendVirtualRc(0, 0, 0, 0, 65, 45, 50, false).catch(() => {});
-      updateSensorData({ simPitch: 0, simRoll: 0, simSpeed: 0 });
-      await new Promise((r) => setTimeout(r, 120));
-      await DroneProtocol.flipDrone(direction);
-    } catch (error) {
-      showStatus(`❌ 遥控空翻失败: ${error.message}`, 'error');
-    } finally {
-      rcActionBusy = false;
-    }
-  };
-
   return {
     executeProgram,
     stopProgram,
@@ -2621,7 +2597,6 @@ export function createExecution(state, editor, bluetooth, showStatus, download, 
     sendRcStick,
     rcTakeoff,
     rcLand,
-    rcFlip,
     requestLiveTelemetry: () => pollTelemetryOnce(true),
     setGroundCameraMode,
     setGroundLineLab,
