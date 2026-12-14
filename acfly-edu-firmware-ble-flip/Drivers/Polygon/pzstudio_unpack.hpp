@@ -39,7 +39,7 @@ typedef enum {
 	PZStudio_ChangeMode_Sub		= 0xA1,
 	PZStudio_Flip				= 0x29,		//空中翻滚（0x01后空翻/0x02前空翻/0x03左空翻/0x04右空翻）
 	PZStudio_Stunt				= 0x2A,		//连续轨迹特技（1绕圆/2八字/3波浪/4螺旋/5菱形/6陀螺秀，50Hz闭环位置+速度+加速度前馈）
-	PZStudio_BleAuth			= 0xE1,		//蓝牙连接密码鉴权与设置（0x01查询/0x02解锁/0x03改密或清除/0x05注销）
+	PZStudio_BleAuth			= 0xE1,		//蓝牙连接密码鉴权与设置（0x01查询/0x02解锁/0x03改密或清除/0x05注销/0x06倒扣+10个0重置密码）
 	PZStudio_BleRename			= 0xE2,		//自定义蓝牙广播名 PZ-<suffix>（长度0恢复默认）
 }PZStudioCMD;
 

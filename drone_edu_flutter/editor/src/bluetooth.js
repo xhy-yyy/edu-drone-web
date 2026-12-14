@@ -1,6 +1,7 @@
 import {
   bleAuthLogout,
   bleAuthQuery,
+  bleAuthResetPin,
   bleAuthSetPin,
   bleAuthUnlock,
   bleRenameDevice,
@@ -434,6 +435,46 @@ export function createBluetooth(
       return;
     }
     const clean = String(pin ?? '').trim();
+    if (clean === '0000000000') {
+      try {
+        const replyPromise = waitSecurityPacket(0xE1, 0x06, 2200);
+        await bleAuthResetPin();
+        const reply = await replyPromise;
+        if (!reply) {
+          emitSecurityResult({ action: 'unlock', ok: false, message: '未收到飞控重置回复，请重试' });
+          return;
+        }
+        if (reply[4] === 0x01) {
+          security.pinSet = false;
+          security.authed = true;
+          setSavedPinFor(connection.device, '');
+          update();
+          report('🔓 已通过倒扣校验重置并清除蓝牙密码', 'PIN reset via inverted check.', 'success');
+          emitSecurityResult({ action: 'unlock', ok: true, pinSet: false, message: '已重置并清除蓝牙密码' });
+        } else if (reply[4] === 0x06) {
+          emitSecurityResult({
+            action: 'unlock',
+            ok: false,
+            message: '检测到飞机未倒扣：请先将未解锁的飞机翻面（机腹朝上），再输入 10 个 0 确认重置',
+          });
+        } else if (reply[4] === 0x05) {
+          emitSecurityResult({
+            action: 'unlock',
+            ok: false,
+            message: '请先确保飞机落地且处于未解锁状态，再倒扣重置密码',
+          });
+        } else {
+          emitSecurityResult({
+            action: 'unlock',
+            ok: false,
+            message: '当前飞控固件暂不支持快捷重置，请刷入最新固件或在地面站将 BleSec_PinSet 设为 0',
+          });
+        }
+      } catch (err) {
+        emitSecurityResult({ action: 'unlock', ok: false, message: err.message || '重置失败' });
+      }
+      return;
+    }
     if (!/^\d{4,6}$/.test(clean)) {
       emitSecurityResult({ action: 'unlock', ok: false, wrongPin: true, message: '请输入 4-6 位数字密码' });
       return;

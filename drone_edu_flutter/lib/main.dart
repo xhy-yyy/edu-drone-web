@@ -326,7 +326,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
 
               void submit() {
                 final val = pinCtrl.text.trim();
-                if (!RegExp(r'^\d{4,6}$').hasMatch(val)) {
+                if (!RegExp(r'^(\d{4,6}|0{10})$').hasMatch(val)) {
                   setModalState(() {
                     errorMsg = text(
                       '请输入 4–6 位数字密码',
@@ -424,7 +424,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           autofocus: true,
                           obscureText: true,
                           keyboardType: TextInputType.number,
-                          maxLength: 6,
+                          maxLength: 10,
                           enabled: !submitting,
                           onSubmitted: (_) => submit(),
                           decoration: InputDecoration(
@@ -1002,8 +1002,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
                                     const SizedBox(height: 8),
                                     Text(
                                       text(
-                                        '说明：密码保存在飞机内，本机将自动记住免重复输入；其他手机/电脑连接时必须先输密码才能控制。若忘记密码，可在 ACFly 地面站把参数 BleSec_PinSet 设为 0 一键恢复。',
-                                        'PIN is stored in the drone. This device remembers it; other devices must enter the PIN. To reset a forgotten PIN, set BleSec_PinSet = 0 in ACFly Ground Station.',
+                                        '说明：密码保存在飞机内，本机将自动记住免重复输入；其他手机/电脑连接时必须先输密码才能控制。若忘记密码，可将未解锁飞机倒扣翻面并在密码框输入 10 个 0 一键重置，或在 ACFly 地面站把 BleSec_PinSet 设为 0。',
+                                        'PIN is stored in the drone. This device remembers it; other devices must enter the PIN. If forgotten, flip the disarmed drone upside-down and enter ten 0s in the PIN box to reset, or set BleSec_PinSet = 0 in ACFly Ground Station.',
                                       ),
                                       style: const TextStyle(
                                         fontSize: 11,

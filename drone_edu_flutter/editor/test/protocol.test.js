@@ -512,4 +512,7 @@ test('0x2A continuous stunt protocol encodes all 6 stunt types and safety clamps
     await protocol.stuntAction(payload.TYPE, payload.DIR, payload.P1, payload.P2, payload.SPEED);
     assert.deepEqual(sent.at(-1), packet(0x2a, expectedPayload));
   }
+
+  await protocol.bleAuthResetPin();
+  assert.deepEqual(sent.at(-1), packet(0xe1, [0x06, 10, ...Array(10).fill(0x30)]));
 });

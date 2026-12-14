@@ -470,6 +470,17 @@ export async function bleAuthLogout() {
   return sendBluetoothData(data, '锁定当前蓝牙会话(0xE1)');
 }
 
+// 实验固件蓝牙安全扩展 0xE1：忘记密码快捷重置（需飞机地面未解锁且倒扣翻面 + 10 个 '0'）
+export async function bleAuthResetPin() {
+  const data = new Uint8Array(16);
+  data.set([
+    0xAA, 0xFA, 0xE1, 0x06, 10,
+    0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30,
+  ]);
+  data[15] = calculateChecksum(data);
+  return sendBluetoothData(data, '倒扣快捷重置设备密码(0xE1 0x06)');
+}
+
 // 实验固件蓝牙改名扩展 0xE2：设置自定义广播名 PZ-<suffix>（空串恢复出厂名）
 export async function bleRenameDevice(suffix = '') {
   const clean = String(suffix ?? '').trim();

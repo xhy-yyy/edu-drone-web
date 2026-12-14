@@ -377,6 +377,50 @@ void PZStudio_unpack(uint8_t *data, int len) {
 				bleSessionAuthed = false;
 				bleSendAuthReply(0x05, 0x01);
 			}
+			else if( subcmd == 0x06 )
+			{	// 物理防误触重置密码：必须地面未解锁 + 机身倒扣(倾角>120°, lean_cos<-0.5) + 10 个 '0' 确认码
+				bool att_ena = false;
+				is_Attitude_Control_Enabled(&att_ena, 0.02);
+				if( inFlightNow || att_ena )
+				{
+					bleSendAuthReply(0x06, 0x05); // 已解锁或飞行中禁止重置
+				}
+				else
+				{
+					bool code_ok = (pack->data[1] == 10);
+					for( uint8_t i = 0; code_ok && i < 10; ++i )
+					{
+						if( pack->data[2 + i] != '0' )
+							code_ok = false;
+					}
+					if( !code_ok )
+					{
+						bleSendAuthReply(0x06, 0x04); // 重置口令无效
+					}
+					else
+					{
+						Quaternion q;
+						bool att_ok = get_AirframeY_quat(&q, 0.02);
+						if( !att_ok )
+							att_ok = get_Attitude_quat(&q, 0.02);
+						double lean_cos = att_ok ? q.get_lean_angle_cosin() : 1.0;
+						if( lean_cos >= -0.50 )
+						{
+							bleSendAuthReply(0x06, 0x06); // 机身未倒扣，拒绝远程重置
+						}
+						else
+						{
+							bleSecCfg.pin_set[0] = 0;
+							bleSecCfg.pin_code[0] = 0;
+							bleSecCfg.pin_len[0] = 0;
+							bleSessionAuthed = true;
+							UpdateParamGroup("BleSec", (uint64_t*)&bleSecCfg, 0, sizeof(bleSecCfg)/8, true, 0.3);
+							sendLedSignal(LEDSignal_Continue1);
+							bleSendAuthReply(0x06, 0x01); // 重置并清除密码成功
+						}
+					}
+				}
+			}
 			else
 			{
 				bleSendAuthReply(subcmd, 0x04);
